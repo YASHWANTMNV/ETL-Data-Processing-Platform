@@ -1,0 +1,155 @@
+services:
+  # ============================================================================
+  # 1. MySQL 8.0 - Application Metadata & Analytical Warehouse
+  # ============================================================================
+  mysql:
+    image: mysql:8.0.36
+    container_name: pipeline_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-pipeline_root_password_replace_in_prod}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-pipeline_warehouse}
+      MYSQL_USER: ${MYSQL_USER:-pipeline_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-pipeline_secure_password_replace_in_prod}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-pipeline_root_password_replace_in_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - pipeline_network
+
+  # ============================================================================
+  # 2. FastAPI Backend
+  # ============================================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pipeline_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=development
+      - LOG_LEVEL=INFO
+      - DATABASE_URL=mysql+pymysql://${MYSQL_USER:-pipeline_user}:${MYSQL_PASSWORD:-pipeline_secure_password_replace_in_prod}@mysql:3306/${MYSQL_DATABASE:-pipeline_warehouse}
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-pipeline_warehouse}
+      - MYSQL_USER=${MYSQL_USER:-pipeline_user}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-pipeline_secure_password_replace_in_prod}
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SUPABASE_BUCKET_RAW=${SUPABASE_BUCKET_RAW:-raw-datasets}
+      - SUPABASE_BUCKET_PROCESSED=${SUPABASE_BUCKET_PROCESSED:-processed-datasets}
+      - SUPABASE_BUCKET_REJECTED=${SUPABASE_BUCKET_REJECTED:-rejected-datasets}
+      - AIRFLOW_API_URL=http://airflow-webserver:8080/api/v1
+      - AIRFLOW_USER=${AIRFLOW_USER:-admin}
+      - AIRFLOW_PASSWORD=${AIRFLOW_PASSWORD:-admin_password}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - pipeline_network
+
+  # ============================================================================
+  # 3. React Frontend
+  # ============================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: pipeline_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000/api
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - pipeline_network
+
+  # ============================================================================
+  # 4. Apache Airflow Webserver
+  # ============================================================================
+  airflow-webserver:
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile
+    container_name: pipeline_airflow_webserver
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=sqlite:////opt/airflow/airflow.db
+      - AIRFLOW__CORE__FERNET_KEY=${AIRFLOW_FERNET_KEY:-46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqJZPo=}
+      - AIRFLOW__CORE__SECRET_KEY=${AIRFLOW_SECRET_KEY:-temporary_secret_key_change_in_production}
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__API__AUTH_BACKENDS=airflow.api.auth.backend.basic_auth
+      - _AIRFLOW_DB_UPGRADE=true
+      - _AIRFLOW_WWW_USER_CREATE=true
+      - _AIRFLOW_WWW_USER_USERNAME=${AIRFLOW_USER:-admin}
+      - _AIRFLOW_WWW_USER_PASSWORD=${AIRFLOW_PASSWORD:-admin_password}
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./spark:/opt/airflow/spark
+      - airflow_logs:/opt/airflow/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - pipeline_network
+
+  # ============================================================================
+  # 5. Apache Airflow Scheduler
+  # ============================================================================
+  airflow-scheduler:
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile
+    container_name: pipeline_airflow_scheduler
+    restart: unless-stopped
+    command: scheduler
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=sqlite:////opt/airflow/airflow.db
+      - AIRFLOW__CORE__FERNET_KEY=${AIRFLOW_FERNET_KEY:-46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqJZPo=}
+      - AIRFLOW__CORE__SECRET_KEY=${AIRFLOW_SECRET_KEY:-temporary_secret_key_change_in_production}
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./spark:/opt/airflow/spark
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      airflow-webserver:
+        condition: service_healthy
+    networks:
+      - pipeline_network
+
+volumes:
+  mysql_data:
+    driver: local
+  airflow_logs:
+    driver: local
+
+networks:
+  pipeline_network:
+    driver: bridge
