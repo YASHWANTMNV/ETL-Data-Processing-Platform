@@ -24,11 +24,13 @@ from app.routes import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: ensure tables exist and seed pipelines
+    import logging
+    logger = logging.getLogger("etl_platform")
     try:
         init_db()
+        logger.info("MySQL database initialized successfully on %s:%s", settings.MYSQL_HOST, settings.MYSQL_PORT)
     except Exception as e:
-        import logging
-        logging.getLogger("etl_platform").warning("Database startup initialization note: %s", e)
+        logger.warning("Database startup initialization note: %s", e)
     yield
 
 
