@@ -12,8 +12,10 @@ class PipelineRun(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     dataset_id: Mapped[str] = mapped_column(String(36), ForeignKey("datasets.id"), nullable=False, index=True)
     
-    # Airflow execution linkage
-    airflow_dag_run_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
+    # Execution Tracking
+    job_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    worker_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    airflow_dag_run_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)  # Deprecated legacy field
     
     # Status: queued -> running -> success / failed / cancelled
     status: Mapped[str] = mapped_column(
@@ -37,6 +39,7 @@ class PipelineRun(Base):
 
     # Relationships
     dataset: Mapped["Dataset"] = relationship("Dataset", back_populates="pipeline_runs")
+    job: Mapped[Optional["PipelineJob"]] = relationship("PipelineJob", back_populates="pipeline_run", uselist=False, cascade="all, delete-orphan")
     task_logs: Mapped[List["PipelineTaskLog"]] = relationship(
         "PipelineTaskLog", back_populates="pipeline_run", cascade="all, delete-orphan"
     )

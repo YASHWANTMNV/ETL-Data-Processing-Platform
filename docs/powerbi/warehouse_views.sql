@@ -1,13 +1,11 @@
 -- =============================================================================
--- POWER BI ANALYTICAL WAREHOUSE VIEWS (MySQL 8.0)
+-- POWER BI ANALYTICAL WAREHOUSE VIEWS (Supabase PostgreSQL)
 -- Universal Data Pipeline Orchestration Platform
 -- =============================================================================
--- These SQL views provide consolidated telemetry for Power BI Desktop in Import Mode.
--- The Power BI native MySQL connector operates via Import Mode (not native DirectQuery).
--- Data refreshes are scheduled periodically (e.g., hourly, daily) in the Power BI Service.
+-- These SQL views provide consolidated telemetry for Power BI Desktop.
+-- Power BI connects to Supabase PostgreSQL using the native PostgreSQL connector.
+-- Both Import Mode and DirectQuery are supported natively by PostgreSQL.
 -- =============================================================================
-
-USE pipeline_warehouse;
 
 -- 1. View: Platform KPI Summary
 CREATE OR REPLACE VIEW vw_powerbi_platform_kpis AS
@@ -30,7 +28,7 @@ SELECT
     d.name AS dataset_name,
     d.original_filename,
     d.file_size_bytes,
-    ROUND(d.file_size_bytes / (1024 * 1024), 2) AS file_size_mb,
+    ROUND((d.file_size_bytes::numeric / (1024 * 1024)), 2) AS file_size_mb,
     d.status AS dataset_status,
     d.row_count,
     d.column_count,
@@ -49,13 +47,14 @@ LEFT JOIN dataset_schema_versions dsv
     );
 
 
--- 3. View: Pipeline Execution Runs & Task Durations
+-- 3. View: Pipeline Execution Runs & Worker Telemetry
 CREATE OR REPLACE VIEW vw_powerbi_pipeline_history AS
 SELECT
     pr.id AS run_id,
     pr.dataset_id,
     d.name AS dataset_name,
-    pr.airflow_dag_run_id,
+    pr.job_id,
+    pr.worker_id,
     pr.status AS run_status,
     pr.trigger_type,
     pr.started_at,
@@ -81,7 +80,7 @@ SELECT
     dqr.missing_values_count,
     CASE 
         WHEN dqr.total_records > 0 
-        THEN ROUND((dqr.valid_records / dqr.total_records) * 100, 2) 
+        THEN ROUND(((dqr.valid_records::numeric / dqr.total_records::numeric) * 100), 2) 
         ELSE 0 
     END AS quality_pass_percentage,
     dqr.created_at AS profiled_at

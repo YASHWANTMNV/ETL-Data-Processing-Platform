@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -22,10 +22,30 @@ class PipelineRunCreate(BaseModel):
     trigger_type: str = Field(default="manual")
 
 
+class PipelineJobResponse(BaseModel):
+    id: str
+    run_id: str
+    dataset_id: str
+    status: str
+    priority: int
+    retry_count: int
+    max_retries: int
+    worker_id: Optional[str] = None
+    payload: Optional[Dict[str, Any]] = None
+    error_message: Optional[str] = None
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class PipelineRunResponse(BaseModel):
     id: str
     dataset_id: str
-    airflow_dag_run_id: Optional[str] = None
+    job_id: Optional[str] = None
+    worker_id: Optional[str] = None
+    airflow_dag_run_id: Optional[str] = None  # Backward compatibility
     status: str
     trigger_type: str
     started_at: Optional[datetime] = None
@@ -34,6 +54,7 @@ class PipelineRunResponse(BaseModel):
     error_message: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+    job: Optional[PipelineJobResponse] = None
     task_logs: List[TaskLogResponse] = []
 
     model_config = ConfigDict(from_attributes=True)

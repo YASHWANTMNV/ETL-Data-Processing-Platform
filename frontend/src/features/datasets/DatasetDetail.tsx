@@ -148,7 +148,7 @@ export const DatasetDetail: React.FC = () => {
           <p className="mt-2 text-sm font-semibold font-mono text-indigo-300 truncate">
             {dataset.target_table_name || 'Pending ETL'}
           </p>
-          <span className="text-xs text-slate-400">MySQL Analytics Schema</span>
+          <span className="text-xs text-slate-400">PostgreSQL Warehouse Schema</span>
         </Card>
 
         <Card padding="sm">
@@ -240,7 +240,7 @@ export const DatasetDetail: React.FC = () => {
         ) : (
           <EmptyState
             title="Quality Metrics Awaiting Pipeline Run"
-            description="PySpark validation rules, missing values profiling, and duplicate counts will be generated during the generic_csv_etl run."
+            description="Data quality metrics, missing values profiling, and duplicate counts will be generated during the pipeline execution."
             actionLabel="Run Pipeline Now"
             onAction={handleTriggerRun}
           />
@@ -252,7 +252,7 @@ export const DatasetDetail: React.FC = () => {
         {runs.length === 0 ? (
           <EmptyState
             title="No runs yet for this dataset"
-            description="Trigger an ETL workflow to execute the PySpark transformation job."
+            description="Trigger an ETL workflow to execute the transformation pipeline."
           />
         ) : (
           <div className="divide-y divide-slate-800">

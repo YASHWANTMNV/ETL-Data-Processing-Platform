@@ -1,4 +1,4 @@
-export function formatBytes(bytes: number, decimals: number = 2): string {
+﻿export function formatBytes(bytes: number, decimals: number = 2): string {
   if (!bytes || bytes === 0) return '0 B';
   const k = 1024;
   const dm = decimals < 0 ? 0 : decimals;
@@ -8,7 +8,7 @@ export function formatBytes(bytes: number, decimals: number = 2): string {
 }
 
 export function formatDateTime(dateStr?: string | null): string {
-  if (!dateStr) return '—';
+  if (!dateStr) return '\u2014';
   try {
     const d = new Date(dateStr);
     return d.toLocaleString('en-US', {
@@ -25,7 +25,7 @@ export function formatDateTime(dateStr?: string | null): string {
 }
 
 export function formatDuration(seconds?: number | null): string {
-  if (seconds === undefined || seconds === null) return '—';
+  if (seconds === undefined || seconds === null) return '\u2014';
   if (seconds < 1) return `${Math.round(seconds * 1000)}ms`;
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const mins = Math.floor(seconds / 60);

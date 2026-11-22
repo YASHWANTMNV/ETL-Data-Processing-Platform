@@ -55,7 +55,7 @@ class Dataset(Base):
     def generate_safe_table_name(dataset_id: str) -> str:
         """
         Generates a deterministic, injection-safe SQL table identifier
-        for the dataset in the MySQL warehouse.
+        for the dataset in the Supabase PostgreSQL warehouse.
         """
         clean_id = dataset_id.replace("-", "").lower()[:20]
         return f"wh_ds_{clean_id}"

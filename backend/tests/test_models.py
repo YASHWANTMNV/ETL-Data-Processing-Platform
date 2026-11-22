@@ -1,6 +1,7 @@
 from app.db.models.dataset import Dataset
 from app.db.models.dataset_schema import DatasetSchemaVersion
 from app.db.models.pipeline_run import PipelineRun
+from app.db.models.pipeline_job import PipelineJob
 from app.db.models.task_log import PipelineTaskLog
 from app.db.models.quality_report import DataQualityReport
 
@@ -49,10 +50,21 @@ def test_database_model_relationships(db_session):
     db_session.commit()
     db_session.refresh(run)
 
+    # Pipeline Job
+    job = PipelineJob(
+        run_id=run.id,
+        dataset_id=dataset.id,
+        status="queued",
+        priority=10
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
     # Task Log
     task = PipelineTaskLog(
         run_id=run.id,
-        task_name="validate_raw_csv",
+        task_name="ingest_raw_data",
         status="running"
     )
     db_session.add(task)
@@ -77,4 +89,5 @@ def test_database_model_relationships(db_session):
     assert len(fetched.schema_versions) == 1
     assert len(fetched.pipeline_runs) == 1
     assert len(fetched.quality_reports) == 1
-    assert fetched.pipeline_runs[0].task_logs[0].task_name == "validate_raw_csv"
+    assert fetched.pipeline_runs[0].job.status == "queued"
+    assert fetched.pipeline_runs[0].task_logs[0].task_name == "ingest_raw_data"

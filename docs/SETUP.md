@@ -6,7 +6,8 @@ Ensure you have the following installed on your host machine:
 - **Node.js:** v18+ (Node 20+ recommended)
 - **npm:** v9+
 - **Git:** Latest
-- **Docker Desktop & Docker Compose:** Optional for containerized deployment, recommended for MySQL and Airflow.
+- **Docker Desktop & Docker Compose:** For containerized multi-service deployment.
+- **Supabase Account:** Access to your Supabase project (URL, service role key, PostgreSQL pooler credentials).
 
 ---
 
@@ -22,18 +23,20 @@ Ensure you have the following installed on your host machine:
    cp .env.example .env
    ```
 
-3. Update `.env` with your desired configuration:
-   - Provide your Supabase project URL and service role key if cloud storage is ready.
-   - Adjust MySQL username and password if using an external MySQL server.
+3. Update `.env` with your Supabase credentials:
+   - `SUPABASE_URL`: e.g. `https://txnsjmgazynpcqrqwvfm.supabase.co`
+   - `SUPABASE_SERVICE_ROLE_KEY`: Service role secret (`sb_secret_...` or JWT)
+   - `SUPABASE_DB_URL`: e.g. `postgresql://postgres.txnsjmgazynpcqrqwvfm:[YOUR-PASSWORD]@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres`
+   - `DATABASE_URL`: Standardized to match `SUPABASE_DB_URL`.
 
 ---
 
-## 3. Running with Docker Compose (Recommended)
+## 3. Running with Docker Compose (Production Topology)
 
-To start the complete platform stack (Frontend, Backend, MySQL, Airflow Webserver, Airflow Scheduler):
+To start the streamlined 3-service stack (`backend`, `etl-worker`, `frontend`):
 
 ```bash
-docker compose up -d
+docker compose up --build -d
 ```
 
 ### Checking Service Status
@@ -45,8 +48,6 @@ docker compose ps
 - **Frontend Dashboard:** [http://localhost:5173](http://localhost:5173)
 - **FastAPI Backend Swagger Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
 - **FastAPI Health Endpoint:** [http://localhost:8000/api/health](http://localhost:8000/api/health)
-- **Apache Airflow Webserver:** [http://localhost:8080](http://localhost:8080) (Default user: `admin`, pass: `admin_password`)
-- **MySQL Warehouse Port:** `localhost:3306`
 
 ---
 
@@ -79,7 +80,13 @@ docker compose ps
    uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
    ```
 
-### B. Frontend Setup
+### B. Dedicated Python ETL Worker Setup
+Run the worker daemon in a separate terminal window:
+```bash
+python backend/worker_main.py
+```
+
+### C. Frontend Setup
 1. Navigate to the frontend directory:
    ```bash
    cd frontend
@@ -102,20 +109,12 @@ docker compose ps
 
 ### Backend Unit & Integration Tests (pytest)
 ```bash
-# Run all backend tests
 .\.venv\Scripts\pytest backend/tests -v
 ```
 
-### PySpark Unit Tests (pytest)
+### Data Processing Unit Tests (pytest)
 ```bash
-# Run schema inference and validator tests
 .\.venv\Scripts\pytest spark/tests -v
-```
-
-### Frontend Smoke Tests (Vitest)
-```bash
-cd frontend
-npm test
 ```
 
 ### Frontend Production Build Verification

@@ -3,11 +3,12 @@ from app.core.config import settings
 from app.core.logging import logger
 
 try:
-    from supabase import create_client, Client
+    from supabase import create_client, Client, ClientOptions
     HAS_SUPABASE_LIB = True
 except ImportError:
     HAS_SUPABASE_LIB = False
     Client = Any
+    ClientOptions = Any
 
 
 class StorageConfigurationError(Exception):
@@ -37,9 +38,21 @@ class StorageService:
         self.is_configured = settings.is_supabase_configured
         self._client: Optional[Client] = client
 
-        if not self._client and self.is_configured and HAS_SUPABASE_LIB:
+    def _ensure_configured(self) -> Client:
+        if not self.is_configured:
+            raise StorageConfigurationError(
+                "Supabase Cloud Storage is not configured. "
+                "Provide valid SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env"
+            )
+        if self._client is None and HAS_SUPABASE_LIB:
             try:
+                # pyrefly: ignore[bad-instantiation]
+                options = ClientOptions(auto_refresh_token=False, persist_session=False) if ClientOptions else None
                 self._client = create_client(
+                    settings.SUPABASE_URL,
+                    settings.SUPABASE_SERVICE_ROLE_KEY,
+                    options=options
+                ) if options else create_client(
                     settings.SUPABASE_URL,
                     settings.SUPABASE_SERVICE_ROLE_KEY
                 )
@@ -47,14 +60,29 @@ class StorageService:
             except Exception as e:
                 logger.error(f"Failed to initialize Supabase client: {e}")
                 self.is_configured = False
+                raise StorageConfigurationError(f"Failed to initialize Supabase client: {e}")
 
-    def _ensure_configured(self) -> Client:
-        if not self.is_configured or self._client is None:
-            raise StorageConfigurationError(
-                "Supabase Cloud Storage is not configured. "
-                "Provide valid SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env"
-            )
+        if self._client is None:
+            raise StorageConfigurationError("Supabase client is unavailable.")
         return self._client
+
+    def ensure_buckets_exist(self) -> None:
+        """Verifies or creates required private buckets in Supabase Storage."""
+        if not self.is_configured:
+            return
+        try:
+            client = self._ensure_configured()
+            for bucket_name in [self.raw_bucket, self.processed_bucket, self.rejected_bucket]:
+                try:
+                    client.storage.get_bucket(bucket_name)
+                except Exception:
+                    try:
+                        client.storage.create_bucket(bucket_name, options={"public": False})
+                        logger.info(f"Created private Supabase Storage bucket: {bucket_name}")
+                    except Exception as ce:
+                        logger.debug(f"Bucket {bucket_name} check/creation status: {ce}")
+        except Exception as e:
+            logger.debug(f"Supabase bucket verification note: {e}")
 
     @staticmethod
     def generate_storage_path(

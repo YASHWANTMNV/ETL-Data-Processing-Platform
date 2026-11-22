@@ -55,11 +55,11 @@ lerna-debug.log*
 # Vite
 .vite/
 
-# Airflow / Spark
-airflow/logs/
-airflow/airflow.cfg
-airflow/airflow.db
-airflow/webserver_config.py
+# Background Worker Heartbeat & Runtime state
+.worker_heartbeat
+staging/
+
+# Spark
 *.spark
 metastore_db/
 derby.log
@@ -67,7 +67,6 @@ checkpoint/
 
 # Database & Storage
 data/
-mysql_data/
 *.sqlite3
 *.db
 

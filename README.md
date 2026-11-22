@@ -1,6 +1,6 @@
 # Universal Data Pipeline Orchestration Platform
 
-A generic, dataset-agnostic data engineering platform that enables users to upload arbitrary CSV datasets, store raw files in private cloud storage, orchestrate ETL workflows with Apache Airflow, transform and validate records using PySpark, load curated data into a MySQL warehouse, and visualize analytics using Microsoft Power BI.
+A generic, dataset-agnostic data engineering platform that enables users to upload arbitrary CSV datasets, store raw files in Supabase Cloud Storage, orchestrate ETL workflows with a dedicated Python ETL Worker and PostgreSQL job queue, transform and validate records, load curated data into Supabase PostgreSQL, and visualize analytics using Microsoft Power BI.
 
 ---
 
@@ -10,30 +10,32 @@ A generic, dataset-agnostic data engineering platform that enables users to uplo
 flowchart LR
     A[Generic CSV File] -->|Upload via Web UI| B[FastAPI Backend]
     B -->|Immutable Store| C[Supabase Storage: raw-datasets]
-    B -->|Metadata & Schema Sniff| D[MySQL Metadata DB]
-    B -->|Trigger generic_csv_etl| E[Apache Airflow DAG]
-    E -->|Execute Batch Job| F[PySpark Transformation Engine]
+    B -->|Metadata & Schema Sniff| D[Supabase PostgreSQL]
+    B -->|Queue Job: pipeline_jobs| D
+    E[Dedicated Python ETL Worker] -->|FOR UPDATE SKIP LOCKED| D
+    E -->|Download Raw Dataset| C
+    E -->|Execute 6-Stage Transformation| F[ETL Processing Engine]
     F -->|Curated Output| G[Supabase Storage: processed-datasets]
     F -->|Quarantined Records| H[Supabase Storage: rejected-datasets]
-    F -->|Transactional Load| I[MySQL Analytics Warehouse: wh_ds_*]
-    I -->|Import Mode Refresh| J[Power BI Desktop Dashboard]
+    F -->|Batch Load Warehouse| I[Supabase Warehouse: wh_ds_*]
+    I -->|DirectQuery / Import Mode| J[Power BI Desktop Dashboard]
 ```
 
 ### Dataset-Agnostic Philosophy
-The platform makes **no assumptions** about business schemas (no hardcoded customer, employee, or sales tables). Uploaded files can contain arbitrary column sets. The processing engine dynamically sanitizes column headers, infers schema data types, partitions records into valid/rejected categories, and loads valid records into dataset-specific warehouse tables (`wh_ds_<hex>`).
+The platform makes **no assumptions** about business schemas. Uploaded files can contain arbitrary column sets. The processing engine dynamically sanitizes column headers, infers schema data types, partitions records into valid/rejected categories, isolates quarantine records in object storage, and loads valid records into dataset-specific warehouse tables (`wh_ds_<hex>`).
 
 ---
 
-## 2. Locked Technology Stack
+## 2. Technology Stack
 
-- **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, Lucide React, Vitest, React Testing Library.
-- **Backend:** Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.x, PyMySQL, Alembic, pytest.
+- **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, Lucide React, Vitest.
+- **Backend:** Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.x, psycopg2, Alembic, pytest.
+- **Database & Warehouse:** Supabase PostgreSQL (Managed cloud PostgreSQL).
 - **Cloud Storage:** Supabase Cloud Storage (Private buckets: `raw-datasets`, `processed-datasets`, `rejected-datasets`).
-- **Data Processing:** PySpark 3.5.
-- **Workflow Orchestration:** Apache Airflow 2.8.
-- **Analytics Warehouse & Metadata:** MySQL 8.0.
-- **Business Intelligence:** Microsoft Power BI Desktop (Import Mode).
-- **Containerization:** Docker Desktop & Docker Compose.
+- **ETL Processing:** Python, Pandas, PySpark, pure-Python fallback transformation engine.
+- **Background Worker:** Dedicated Python ETL Worker (`backend/worker_main.py`) with PostgreSQL atomic queue (`FOR UPDATE SKIP LOCKED`).
+- **Business Intelligence:** Microsoft Power BI Desktop (PostgreSQL Connector — DirectQuery & Import Modes).
+- **Containerization:** Docker Desktop & Docker Compose (`backend`, `etl-worker`, `frontend`).
 
 ---
 
@@ -42,15 +44,15 @@ The platform makes **no assumptions** about business schemas (no hardcoded custo
 ```
 .
 ├── .env.example                     # Environment template with security guidelines
-├── .gitignore                       # Git ignore rules for Python, Node, Airflow, and Docker
-├── docker-compose.yml               # Multi-service composition (Frontend, Backend, MySQL, Airflow)
+├── .gitignore                       # Git ignore rules for Python, Node, and Docker
+├── docker-compose.yml               # Multi-service composition (Backend, ETL Worker, Frontend)
 ├── README.md                        # Primary project documentation
 │
 ├── frontend/                        # React + Vite + TypeScript application
 │   ├── src/
 │   │   ├── app/                     # App shell and React Router 6 setup
 │   │   ├── components/              # Reusable component system (Layout, Common, Tables)
-│   │   ├── features/                # Domain features (Dashboard, Datasets, Uploads, Runs, Quality)
+│   │   ├── features/                # Domain features (Dashboard, Datasets, Uploads, Runs, Quality, Integrations)
 │   │   ├── pages/                   # Route page entrypoints
 │   │   ├── services/                # Typed Axios API clients
 │   │   ├── types/                   # TypeScript interfaces
@@ -60,27 +62,23 @@ The platform makes **no assumptions** about business schemas (no hardcoded custo
 │   ├── vite.config.ts
 │   └── Dockerfile
 │
-├── backend/                         # FastAPI application
+├── backend/                         # FastAPI application & ETL Worker
 │   ├── app/
 │   │   ├── main.py                  # FastAPI application entrypoint & middleware
 │   │   ├── core/                    # Pydantic settings & structured logging
-│   │   ├── db/                      # SQLAlchemy 2.x models & session pooling
+│   │   ├── db/                      # SQLAlchemy models & PostgreSQL connection pooling
 │   │   ├── schemas/                 # Pydantic v2 request/response models
-│   │   ├── repositories/            # Database query encapsulation
+│   │   ├── repositories/            # Database query & queue encapsulation
 │   │   ├── services/                # Supabase storage, dataset & pipeline services
+│   │   ├── worker/                  # Dedicated Python ETL background worker daemon
 │   │   └── api/routes/              # REST routes (/health, /datasets, /runs)
+│   ├── worker_main.py               # Worker daemon CLI entrypoint
 │   ├── alembic/                     # Database migrations
 │   ├── tests/                       # Pytest test suite with in-memory SQLite fixtures
 │   ├── requirements.txt
 │   └── Dockerfile
 │
-├── airflow/                         # Workflow orchestration
-│   ├── dags/
-│   │   └── generic_csv_etl.py       # Core orchestration DAG
-│   ├── requirements.txt
-│   └── Dockerfile
-│
-├── spark/                           # PySpark data processing engine
+├── spark/                           # Transformation & validation engine
 │   ├── jobs/
 │   │   └── generic_etl_job.py       # Batch transformation job runner
 │   ├── schemas/                     # Schema inference & column sanitization
@@ -94,13 +92,11 @@ The platform makes **no assumptions** about business schemas (no hardcoded custo
     ├── SETUP.md                     # Installation & local run instructions
     ├── API.md                       # Complete REST API specification
     ├── STORAGE.md                   # Supabase bucket hierarchy & security rules
-    ├── MYSQL.md                     # Database models & dynamic warehouse schema
-    ├── AIRFLOW.md                   # Airflow DAG structure & task graph
-    ├── PYSPARK.md                   # PySpark interfaces & transformation steps
-    ├── POWERBI.md                   # Power BI Import mode connection guide
-    ├── IMPLEMENTATION_STATUS.md     # Verifiable implementation assessment
+    ├── SUPABASE_POSTGRES.md         # Database models & dynamic warehouse schema
+    ├── ETL_WORKER.md                # Python ETL Worker daemon & 6-stage pipeline
+    ├── POWERBI.md                   # Power BI PostgreSQL connector guide
     └── powerbi/
-        └── warehouse_views.sql      # Starter SQL views for Power BI reporting
+        └── warehouse_views.sql      # Starter PostgreSQL views for Power BI reporting
 ```
 
 ---
@@ -111,59 +107,32 @@ The platform makes **no assumptions** about business schemas (no hardcoded custo
 ```bash
 cp .env.example .env
 ```
-*Note: Adjust MySQL passwords or add Supabase credentials in `.env` if available.*
+Update `.env` with your Supabase credentials (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`).
 
 ### Step 2: Start with Docker Compose
 ```bash
-docker compose up -d
+docker compose up --build -d
 ```
 
 ### Step 3: Access Platform Endpoints
 - **Frontend UI:** [http://localhost:5173](http://localhost:5173)
 - **FastAPI Swagger Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Airflow Webserver:** [http://localhost:8080](http://localhost:8080) (`admin` / `admin_password`)
-- **MySQL Port:** `localhost:3306`
+- **FastAPI Health Endpoint:** [http://localhost:8000/api/health](http://localhost:8000/api/health)
 
 ---
 
-## 5. Verification & Testing
-
-All automated test suites in the foundation have been verified:
+## 5. Automated Verification & Testing
 
 ```bash
 # 1. Backend tests (pytest - 14 tests passing)
-.\.venv\Scripts\pytest backend/tests
+.\.venv\Scripts\pytest backend/tests -v
 
-# 2. PySpark tests (pytest - 6 tests passing)
-.\.venv\Scripts\pytest spark/tests
+# 2. Spark/processing tests (pytest - 6 tests passing)
+.\.venv\Scripts\pytest spark/tests -v
 
-# 3. Frontend tests (Vitest smoke test passing)
-cd frontend && npm test
-
-# 4. Frontend production bundle build (passing)
+# 3. Frontend production bundle build (passing)
 cd frontend && npm run build
 
-# 5. Docker Compose syntax validation (passing)
+# 4. Docker Compose syntax validation (passing)
 docker compose config -q
 ```
-
----
-
-## 6. Power BI Integration Plan
-
-1. The Power BI connector uses **Import mode** (Power BI's native MySQL driver does not support native DirectQuery).
-2. Four pre-built analytical views are provided in `docs/powerbi/warehouse_views.sql`:
-   - `vw_powerbi_platform_kpis`
-   - `vw_powerbi_dataset_catalog`
-   - `vw_powerbi_pipeline_history`
-   - `vw_powerbi_data_quality_summary`
-3. Connect Power BI Desktop to `localhost:3306` (`pipeline_warehouse`) using Import mode and configure scheduled refreshes.
-
----
-
-## 7. Next Phase: Claude Code Extension Points
-
-This foundation provides clean integration points for the upcoming development phase:
-1. **PySpark Engine:** Implement the native Spark DataFrame reader for large files and the JDBC writer to MySQL.
-2. **Airflow DAG:** Connect `SparkSubmitOperator` to execute `generic_etl_job.py` within the container network.
-3. **Power BI Template:** Construct a packaged `.pbit` report template bound to the warehouse views.

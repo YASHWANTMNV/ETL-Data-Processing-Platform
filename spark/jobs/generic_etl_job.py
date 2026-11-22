@@ -18,9 +18,9 @@ Stages:
   6. Export curated output (Parquet/CSV) to processed storage location.
   7. Export rejected records to rejected storage location for quarantine audit.
 
-FUTURE EXTENSION POINT:
-  Claude Code will enhance the PySpark transformation functions, Spark-MySQL JDBC driver
-  connection, and distributed worker execution in Phase 2.
+EXTENSION POINT:
+  PySpark transformation functions, Supabase PostgreSQL warehouse connection,
+  and dedicated Python background worker execution.
 """
 
 import sys
@@ -80,7 +80,7 @@ def run_pipeline(dataset_id: str, run_id: str, raw_path: str, target_table: str)
     )
     logger.info(f"Computed Data Quality Profile: {quality_profile}")
 
-    # Stage 6: Return metadata for Airflow / MySQL persistence
+    # Stage 6: Return metadata for Supabase PostgreSQL persistence
     return {
         "dataset_id": dataset_id,
         "run_id": run_id,

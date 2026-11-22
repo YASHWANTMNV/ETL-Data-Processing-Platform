@@ -2,19 +2,21 @@
 
 ## 1. System Vision & Workflow
 
-The **Universal Data Pipeline Orchestration Platform** is a dataset-agnostic data engineering system. It does **not** assume any predefined business schema (such as retail sales, customer records, or employee data). Users can upload arbitrary CSV datasets with varying columns, delimiters, and encodings.
+The **Universal Data Pipeline Orchestration Platform** is a dataset-agnostic data engineering system. It does **not** assume any predefined business schema. Users can upload arbitrary CSV datasets with varying columns, delimiters, and encodings.
 
 ```mermaid
 flowchart LR
     A[Generic CSV File] -->|Upload via Web UI| B[FastAPI Backend]
     B -->|Immutable Store| C[Supabase Storage: raw-datasets]
-    B -->|Metadata & Schema Sniff| D[MySQL Metadata DB]
-    B -->|Trigger generic_csv_etl| E[Apache Airflow DAG]
-    E -->|Execute Batch Job| F[PySpark Transformation Engine]
+    B -->|Metadata & Schema Sniff| D[Supabase PostgreSQL]
+    B -->|Queue Job: pipeline_jobs| D
+    E[Dedicated Python ETL Worker] -->|FOR UPDATE SKIP LOCKED| D
+    E -->|Download Raw Dataset| C
+    E -->|Execute 6-Stage Transformation| F[Python ETL Engine]
     F -->|Curated Output| G[Supabase Storage: processed-datasets]
     F -->|Quarantined Records| H[Supabase Storage: rejected-datasets]
-    F -->|Transactional Load| I[MySQL Analytics Warehouse: wh_ds_*]
-    I -->|Import Mode Refresh| J[Power BI Desktop Dashboard]
+    F -->|Load Analytical Warehouse| I[Supabase Warehouse: wh_ds_*]
+    I -->|DirectQuery / Import Mode| J[Power BI Desktop Dashboard]
 ```
 
 ---
@@ -24,19 +26,19 @@ flowchart LR
 ### A. Frontend Layer (React + Vite + TypeScript + Tailwind CSS)
 - **Role:** Enterprise telemetry control center for dataset uploads, pipeline triggering, log inspection, and data quality visualization.
 - **Key Modules:**
-  - `features/dashboard`: High-level operational telemetry KPIs and real activity feeds.
+  - `features/dashboard`: Operational telemetry KPIs and real activity feeds.
   - `features/uploads`: Drag-and-drop CSV validation, upload progress, and immediate pipeline dispatch.
   - `features/datasets`: Catalog registry with pagination, search, status filters, and schema inspectors.
-  - `features/pipeline-runs`: Airflow execution logs, duration, status indicators, and task progression.
+  - `features/pipeline-runs`: 6-stage execution logs, duration, status indicators, and task progression.
   - `features/data-quality`: Visual breakdown of total, valid, rejected, duplicate, and missing values.
-  - `features/integrations`: Health and connectivity verification for Supabase, Airflow, MySQL, and Power BI.
+  - `features/integrations`: Health and connectivity verification for Supabase PostgreSQL, Storage, Python ETL Worker, Docker, and Power BI.
 
 ### B. Backend API Layer (FastAPI + Pydantic v2 + SQLAlchemy 2.x)
-- **Role:** Handles multipart file uploads, cloud storage mediation, schema sniffing, database metadata CRUD, and Airflow REST API communication.
+- **Role:** Handles multipart file uploads, cloud storage mediation, schema sniffing, database metadata CRUD, job queueing, and health inspection.
 - **Key Principles:**
   - Privilege isolation: Server-side service-role keys are never transmitted to client browser code.
   - Non-blocking I/O: Async route handlers with connection pooling.
-  - Explicit states: Returns `not_configured` or `unavailable` when external services are missing rather than fabricating fake results.
+  - Explicit states: Returns accurate statuses when external services are missing rather than fabricating fake results.
 
 ### C. Cloud Storage Layer (Supabase Cloud Storage)
 - **Role:** Private immutable object store with three isolated buckets:
@@ -44,23 +46,20 @@ flowchart LR
   - `processed-datasets`: Cleaned, validated columnar outputs (`<dataset_id>/runs/<run_id>/processed_<filename>`).
   - `rejected-datasets`: Audit records of rows that failed structural or type validation (`<dataset_id>/runs/<run_id>/rejected_<filename>`).
 
-### D. Workflow Orchestration Layer (Apache Airflow)
-- **Role:** Directs DAG execution (`generic_csv_etl`), manages retry policies, tracks task durations, and orchestrates PySpark execution.
-- **Critical Boundary:** Never passes dataset payloads through Airflow XCom. Only metadata identifiers (`dataset_id`, `run_id`, `raw_storage_path`, `target_table_name`) are shared across tasks.
+### D. Background Processing (Dedicated Python ETL Worker & PostgreSQL Queue)
+- **Role:** Daemon service that continuously polls `pipeline_jobs` using `SELECT ... FOR UPDATE SKIP LOCKED`.
+- **6-Stage Execution Pipeline:**
+  1. `ingest_raw_data`: Downloads raw file from Supabase Storage (`raw-datasets`) or local staging.
+  2. `detect_schema`: Sanitizes identifiers, infers column data types dynamically without schema assumptions.
+  3. `profile_quality`: Validates rows, checks nulls, calculates quality percentages, and saves `DataQualityReport`.
+  4. `transform_clean`: Cleans strings, strips whitespace, and standardizes null representations.
+  5. `separate_datasets`: Partitions valid records to `processed-datasets` and rejected records to `rejected-datasets`.
+  6. `load_supabase_warehouse`: Creates injection-safe target table (`wh_ds_*`) with proper types and batch inserts curated records.
 
-### E. Data Processing Engine (PySpark)
-- **Role:** Distributed batch processing engine capable of:
-  - Ingestion and dialect detection
-  - Dynamic schema inference without predefined column assumptions
-  - Record cleansing, trimming, and null normalization
-  - Structural and rule-based validation
-  - Row deduplication
-  - Partitioning output into curated records and rejected audit records
+### E. Analytical Database & Warehouse (Supabase PostgreSQL)
+- **Role:** Dual responsibility for application metadata tables and dynamically generated warehouse tables:
+  - **Metadata Tables:** `datasets`, `dataset_schema_versions`, `pipeline_runs`, `pipeline_jobs`, `pipeline_task_logs`, `data_quality_reports`.
+  - **Warehouse Tables:** Dynamically created tables named safely (`wh_ds_<clean_uuid>`), populated in batch transactions.
 
-### F. Analytical Warehouse (MySQL 8.0)
-- **Role:** Dual responsibility for application metadata tables and dynamically generated analytical tables:
-  - **Metadata Tables:** `datasets`, `dataset_schema_versions`, `pipeline_runs`, `pipeline_task_logs`, `data_quality_reports`.
-  - **Analytical Warehouse Tables:** Dynamically created tables named safely (`wh_ds_<hex>`), populated transactionally.
-
-### G. Business Intelligence (Microsoft Power BI Desktop)
-- **Role:** Executive reporting and operational dashboards connecting to MySQL views in **Import mode**.
+### F. Business Intelligence (Microsoft Power BI Desktop)
+- **Role:** Executive reporting and operational dashboards connecting directly to Supabase PostgreSQL using native PostgreSQL connector (supporting both **Import mode** and **DirectQuery mode**).

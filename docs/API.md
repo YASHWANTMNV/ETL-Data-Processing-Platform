@@ -9,32 +9,37 @@ Base URL: `http://localhost:8000/api`
 ## 1. System Health
 
 ### `GET /api/health`
-Returns the operational health and connectivity status of the backend, MySQL database, Supabase Cloud Storage, and Apache Airflow.
+Returns the operational health and connectivity status of the FastAPI backend, Supabase PostgreSQL database, Supabase Cloud Storage, and Python ETL background worker.
 
 **Response `200 OK`:**
 ```json
 {
   "status": "healthy",
-  "timestamp": "2026-10-17T12:00:00.000000",
+  "timestamp": "2026-11-08T12:00:00.000000",
   "version": "0.1.0",
   "environment": "development",
   "services": {
-    "mysql": {
-      "name": "MySQL Database & Warehouse",
+    "fastapi": {
+      "name": "FastAPI Backend Server",
       "status": "connected",
-      "details": "Host: localhost:3306, Database: pipeline_warehouse",
+      "details": "Host: 0.0.0.0:8000, Mode: development",
+      "latency_ms": 0.5
+    },
+    "supabase_postgres": {
+      "name": "Supabase PostgreSQL Database",
+      "status": "connected",
+      "details": "Supabase Managed PostgreSQL connection active.",
       "latency_ms": 1.45
     },
     "supabase_storage": {
       "name": "Supabase Cloud Storage",
       "status": "connected",
-      "details": "Configured endpoint: https://your-project.supabase.co"
+      "details": "Supabase Storage connected: raw-datasets, processed-datasets, rejected-datasets"
     },
-    "airflow": {
-      "name": "Apache Airflow",
+    "etl_worker": {
+      "name": "Python ETL Worker Daemon",
       "status": "connected",
-      "details": "Endpoint: http://localhost:8080/api/v1",
-      "latency_ms": 4.2
+      "details": "Worker 'worker-YASHWANT-8315b78b' is active. (Jobs: 0 queued, 0 running, 2 completed)"
     }
   }
 }
@@ -50,7 +55,7 @@ Retrieves a paginated list of datasets registered in the warehouse.
 **Query Parameters:**
 - `page` (int, default: 1): Page number
 - `page_size` (int, default: 20): Results per page
-- `status` (string, optional): Filter by dataset status (`uploaded`, `validating`, `processing`, `completed`, `failed`)
+- `status` (string, optional): Filter by dataset status (`uploaded`, `validating`, `processing`, `ready`, `failed`)
 - `search` (string, optional): Case-insensitive search on dataset name or filename
 
 **Response `200 OK`:**
@@ -64,14 +69,14 @@ Retrieves a paginated list of datasets registered in the warehouse.
       "original_filename": "q3_sales.csv",
       "file_size_bytes": 1048576,
       "raw_storage_path": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62/original/q3_sales.csv",
-      "processed_storage_path": null,
+      "processed_storage_path": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62/runs/r-5678/processed_q3_sales.csv",
       "rejected_storage_path": null,
-      "status": "uploaded",
-      "row_count": null,
+      "status": "ready",
+      "row_count": 10000,
       "column_count": 8,
       "target_table_name": "wh_ds_e4b6c310449e4a6c9481",
-      "created_at": "2026-10-17T12:10:00",
-      "updated_at": "2026-10-17T12:10:00"
+      "created_at": "2026-11-08T12:10:00",
+      "updated_at": "2026-11-08T12:15:00"
     }
   ],
   "total": 1,
@@ -83,7 +88,7 @@ Retrieves a paginated list of datasets registered in the warehouse.
 ---
 
 ### `POST /api/datasets/upload`
-Uploads a generic CSV file, verifies constraints, uploads to Supabase Storage, sniffs header preview, and registers metadata in MySQL.
+Uploads a generic CSV file, verifies constraints, uploads to Supabase Storage, infers schema preview, and registers metadata in Supabase PostgreSQL.
 
 **Content-Type:** `multipart/form-data`
 
@@ -131,7 +136,7 @@ Retrieves the inferred column schema, delimiter, encoding, and column types.
   "detected_delimiter": ",",
   "detected_encoding": "utf-8",
   "has_header": true,
-  "created_at": "2026-10-17T12:10:00"
+  "created_at": "2026-11-08T12:10:00"
 }
 ```
 
@@ -158,7 +163,7 @@ Retrieves the latest data quality profiling report for a dataset.
     "structural_column_count": true,
     "empty_row_detection": true
   },
-  "created_at": "2026-10-17T12:15:00"
+  "created_at": "2026-11-08T12:15:00"
 }
 ```
 **Response `404 Not Found`:** Returned if quality report has not been generated yet.
@@ -166,7 +171,7 @@ Retrieves the latest data quality profiling report for a dataset.
 ---
 
 ### `POST /api/datasets/{dataset_id}/runs`
-Triggers an ETL pipeline execution for the given dataset via Apache Airflow.
+Triggers an ETL pipeline execution for the given dataset by enqueuing a job in the PostgreSQL queue.
 
 **Request Body (optional):**
 ```json
@@ -176,7 +181,7 @@ Triggers an ETL pipeline execution for the given dataset via Apache Airflow.
 ```
 
 **Response `201 Created`:**
-Returns `PipelineRunResponse` showing initial status (`queued`, `running`, or `failed` with diagnostic detail if Airflow is unreachable).
+Returns `PipelineRunResponse` showing initial status (`queued`) with all 6 stages initialized in pending status.
 
 ---
 
@@ -194,4 +199,11 @@ Lists all pipeline runs across datasets with pagination and status filters.
 ---
 
 ### `GET /api/runs/{run_id}`
-Retrieves detailed telemetry for a single execution run, including task-level progress and logs.
+Retrieves detailed telemetry for a single execution run, including 6-stage execution sequence, worker ID, job ID, and duration.
+
+---
+
+### `POST /api/runs/{run_id}/retry`
+Retries a failed pipeline run by re-queueing its job in the PostgreSQL queue and resetting task stages to `pending`.
+
+**Response `200 OK`:** Returns `PipelineRunResponse` with status `queued`.

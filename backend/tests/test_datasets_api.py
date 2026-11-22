@@ -85,7 +85,15 @@ def test_trigger_pipeline_run(client):
     assert run_res.status_code == 201
     run_data = run_res.json()
     assert run_data["dataset_id"] == dataset_id
-    assert run_data["status"] in ("queued", "running", "failed")
+    assert run_data["status"] in ("queued", "running", "failed", "success")
+    assert len(run_data["task_logs"]) == 6
+
+    run_id = run_data["id"]
+
+    # Test retry endpoint
+    retry_res = client.post(f"/api/runs/{run_id}/retry")
+    assert retry_res.status_code == 200
+    assert retry_res.json()["status"] == "queued"
 
     # List runs
     list_runs_res = client.get("/api/runs")

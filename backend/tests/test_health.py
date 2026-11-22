@@ -5,9 +5,10 @@ def test_health_check_endpoint(client):
     data = response.json()
     assert "status" in data
     assert "services" in data
-    assert "mysql" in data["services"]
+    assert "fastapi" in data["services"]
+    assert "supabase_postgres" in data["services"]
     assert "supabase_storage" in data["services"]
-    assert "airflow" in data["services"]
+    assert "etl_worker" in data["services"]
 
 
 def test_root_endpoint(client):

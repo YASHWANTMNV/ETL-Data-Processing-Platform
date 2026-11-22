@@ -50,7 +50,7 @@ export const PipelineRunsList: React.FC = () => {
             {run.id.slice(0, 10)}...
           </span>
           <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-            DAG: {run.airflow_dag_run_id ? run.airflow_dag_run_id.slice(0, 16) + '...' : 'generic_csv_etl'}
+            Job: {run.job_id ? run.job_id.slice(0, 14) + '...' : run.id.slice(0, 14)}
           </p>
         </div>
       ),
@@ -114,7 +114,7 @@ export const PipelineRunsList: React.FC = () => {
             Pipeline Execution Telemetry
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Real-time Airflow orchestration runs, task logs, and error diagnostic traces.
+            Real-time Python ETL worker runs, 6-stage task logs, and diagnostic traces.
           </p>
         </div>
         <div className="flex items-center gap-3">

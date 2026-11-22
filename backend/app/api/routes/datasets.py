@@ -41,8 +41,8 @@ async def upload_dataset(
     db: Session = Depends(get_db)
 ):
     """
-    Uploads a new generic CSV dataset, verifies constraints, stores raw file in Supabase,
-    infers initial schema preview, and registers metadata in MySQL.
+    Uploads a new generic CSV dataset, verifies constraints, stores raw file in Supabase Storage,
+    infers initial schema preview, and registers metadata in Supabase PostgreSQL.
     """
     service = DatasetService(db)
     dataset = await service.handle_upload(file=file, name=name, description=description)
@@ -102,16 +102,16 @@ def get_dataset_quality(dataset_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{dataset_id}/runs", response_model=PipelineRunResponse, status_code=status.HTTP_201_CREATED)
-async def trigger_dataset_pipeline(
+def trigger_dataset_pipeline(
     dataset_id: str,
     payload: Optional[PipelineRunCreate] = None,
     db: Session = Depends(get_db)
 ):
     """
-    Triggers an Apache Airflow ETL pipeline execution for the specified dataset.
-    If Airflow is not configured, registers the run with explicit unavailable/queued status.
+    Queues a dedicated ETL pipeline execution job for the specified dataset.
+    The job is picked up by the Python ETL worker daemon.
     """
     service = PipelineService(db)
     trigger_type = payload.trigger_type if payload else "manual"
-    run = await service.trigger_run(dataset_id=dataset_id, trigger_type=trigger_type)
+    run = service.trigger_run(dataset_id=dataset_id, trigger_type=trigger_type)
     return PipelineRunResponse.model_validate(run)

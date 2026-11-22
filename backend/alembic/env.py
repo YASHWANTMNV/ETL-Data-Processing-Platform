@@ -4,12 +4,13 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 from alembic import context
 
-# Add current directory to path
+# Add backend directory to path so app.* imports resolve
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.config import settings
 from app.db.base import Base
-from app.db import models  # noqa: F401 - ensure models are imported for metadata
+from app.db import models  # noqa: F401 — register all ORM models for metadata
+from app.db.session import get_normalized_database_url
 
 config = context.config
 
@@ -19,8 +20,9 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def get_url():
-    return settings.DATABASE_URL
+def get_url() -> str:
+    """Return the normalized, SSL-aware PostgreSQL URL for Alembic migrations."""
+    return get_normalized_database_url(settings.DATABASE_URL)
 
 
 def run_migrations_offline() -> None:

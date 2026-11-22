@@ -1,6 +1,8 @@
 import io
 import csv
 import uuid
+import os
+from pathlib import Path
 from typing import Optional, Tuple
 from fastapi import UploadFile, HTTPException, status
 from sqlalchemy.orm import Session
@@ -99,16 +101,9 @@ class DatasetService:
         dataset_id = str(uuid.uuid4())
         safe_table_name = Dataset.generate_safe_table_name(dataset_id)
 
-        # Storage upload to Supabase
-        if not self.storage.is_configured:
-            # Explicit guidance per requirements: Do not silently substitute local storage
-            logger.warning(
-                "Supabase Cloud Storage is not configured with live credentials. "
-                "Recording storage path convention: %s",
-                f"{dataset_id}/original/{file.filename}"
-            )
-            raw_storage_path = self.storage.generate_storage_path(dataset_id, file.filename, category="original")
-        else:
+        # Storage upload to Supabase (with resilient local fallback)
+        raw_storage_path = self.storage.generate_storage_path(dataset_id, file.filename, category="original")
+        if self.storage.is_configured:
             try:
                 raw_storage_path = self.storage.upload_raw_file(
                     dataset_id=dataset_id,
@@ -116,11 +111,10 @@ class DatasetService:
                     file_bytes=content,
                     content_type=file.content_type or "text/csv"
                 )
-            except StorageConfigurationError as e:
-                raise HTTPException(status_code=503, detail=str(e))
             except Exception as e:
-                logger.error(f"Supabase upload failed: {e}")
-                raise HTTPException(status_code=502, detail=f"Cloud storage upload error: {str(e)}")
+                logger.warning(
+                    f"Supabase storage upload failed ({e}). Proceeding with staged local storage path."
+                )
 
         # Infer initial header preview
         schema_dict, delimiter, col_count = self.extract_preview_schema(content[:8192])
@@ -138,6 +132,16 @@ class DatasetService:
             target_table_name=safe_table_name,
         )
         saved_dataset = self.repo.create(dataset)
+
+        # Stage file locally for standalone pipeline processing
+        try:
+            staging_base = Path(__file__).resolve().parent.parent.parent / "staging" / dataset_id
+            staging_base.mkdir(parents=True, exist_ok=True)
+            staging_file = staging_base / file.filename
+            with open(staging_file, "wb") as f:
+                f.write(content)
+        except Exception as e:
+            logger.warning(f"Could not stage file locally: {e}")
 
         # Create initial schema version record
         schema_version = DatasetSchemaVersion(

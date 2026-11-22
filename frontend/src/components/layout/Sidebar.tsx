@@ -67,7 +67,7 @@ export const Sidebar: React.FC = () => {
           <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">
-          Supabase &bull; Airflow &bull; PySpark &bull; MySQL &bull; Power BI
+          Supabase PostgreSQL &bull; Storage &bull; ETL Worker &bull; Power BI
         </p>
       </div>
     </aside>

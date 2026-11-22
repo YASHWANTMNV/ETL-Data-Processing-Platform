@@ -11,9 +11,10 @@ vi.mock('../services/healthService', () => ({
       version: '0.1.0',
       environment: 'development',
       services: {
-        mysql: { name: 'MySQL', status: 'connected' },
-        supabase_storage: { name: 'Supabase', status: 'connected' },
-        airflow: { name: 'Airflow', status: 'connected' },
+        fastapi: { name: 'FastAPI', status: 'connected' },
+        supabase_postgres: { name: 'Supabase PostgreSQL', status: 'connected' },
+        supabase_storage: { name: 'Supabase Storage', status: 'connected' },
+        etl_worker: { name: 'Python ETL Worker', status: 'connected' },
       },
     }),
   },

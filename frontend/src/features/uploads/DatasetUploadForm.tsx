@@ -345,9 +345,9 @@ export const DatasetUploadForm: React.FC = () => {
                   3
                 </div>
                 <div>
-                  <h4 className="font-semibold text-slate-200">Airflow DAG Trigger</h4>
+                  <h4 className="font-semibold text-slate-200">Python ETL Worker Trigger</h4>
                   <p className="text-slate-400 mt-0.5 leading-relaxed">
-                    Triggering the pipeline dispatches the <code className="text-slate-300 font-mono">generic_csv_etl</code> DAG to PySpark.
+                    Triggering the pipeline queues a background job processed by the dedicated Python ETL worker daemon.
                   </p>
                 </div>
               </div>
@@ -357,9 +357,9 @@ export const DatasetUploadForm: React.FC = () => {
                   4
                 </div>
                 <div>
-                  <h4 className="font-semibold text-slate-200">MySQL Warehouse Load</h4>
+                  <h4 className="font-semibold text-slate-200">Supabase Warehouse Load</h4>
                   <p className="text-slate-400 mt-0.5 leading-relaxed">
-                    Valid records are loaded into a safe dedicated table ready for Power BI Import mode.
+                    Valid records are loaded into a safe PostgreSQL warehouse table (<code className="text-slate-300 font-mono">wh_ds_*</code>) ready for Power BI.
                   </p>
                 </div>
               </div>

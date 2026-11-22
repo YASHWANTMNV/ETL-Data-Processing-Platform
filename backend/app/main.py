@@ -1,4 +1,12 @@
+import sys
+from pathlib import Path
 from contextlib import asynccontextmanager
+
+# Ensure project root is on sys.path for spark engine imports
+project_root = str(Path(__file__).resolve().parent.parent.parent)
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -12,6 +20,14 @@ async def lifespan(app: FastAPI):
     # Startup
     setup_logging()
     logger.info(f"Starting {settings.PROJECT_NAME} in {settings.ENVIRONMENT} mode")
+    from app.core.config import validate_required_settings
+    validate_required_settings()
+    try:
+        import threading
+        from app.services.storage_service import storage_service
+        threading.Thread(target=storage_service.ensure_buckets_exist, daemon=True).start()
+    except Exception as e:
+        logger.debug(f"Storage initialization note: {e}")
     yield
     # Shutdown
     logger.info(f"Shutting down {settings.PROJECT_NAME}")
@@ -21,8 +37,8 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     description=(
         "Universal Data Pipeline Orchestration Platform - Generic dataset-agnostic "
-        "ETL orchestration backend connecting Supabase Cloud Storage, Apache Airflow, "
-        "PySpark, and MySQL Warehouse."
+        "Docker ETL architecture powered by Supabase PostgreSQL, Supabase Storage, "
+        "and dedicated Python ETL background worker."
     ),
     version="0.1.0",
     docs_url="/docs",
@@ -43,6 +59,28 @@ app.add_middleware(
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}", exc_info=True)
+    error_msg = str(exc)
+    if "password authentication failed" in error_msg:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "Supabase PostgreSQL authentication failed: Invalid database password. "
+                    "Please verify or reset your database password in the Supabase Dashboard "
+                    "(Project Settings -> Database -> Reset database password) and update your .env file."
+                )
+            }
+        )
+    if "ECIRCUITBREAKER" in error_msg:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "Supabase connection pooler is temporarily rate-limiting connections due to repeated login attempts. "
+                    "Please wait 2-3 minutes for the circuit breaker to cool down."
+                )
+            }
+        )
     return JSONResponse(
         status_code=500,
         content={"detail": "An internal server error occurred. Check backend logs for details."}

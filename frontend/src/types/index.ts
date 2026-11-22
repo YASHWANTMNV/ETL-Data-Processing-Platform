@@ -1,4 +1,4 @@
-export type DatasetStatus = 'uploaded' | 'validating' | 'processing' | 'completed' | 'failed';
+export type DatasetStatus = 'uploaded' | 'validating' | 'processing' | 'ready' | 'completed' | 'failed';
 export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled';
 export type TaskStatus = 'pending' | 'running' | 'success' | 'failed' | 'skipped';
 
@@ -64,10 +64,28 @@ export interface TaskLog {
   created_at: string;
 }
 
+export interface PipelineJob {
+  id: string;
+  run_id: string;
+  dataset_id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | string;
+  priority: number;
+  retry_count: number;
+  max_retries: number;
+  worker_id?: string | null;
+  payload?: Record<string, any> | null;
+  error_message?: string | null;
+  created_at: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
 export interface PipelineRun {
   id: string;
   dataset_id: string;
-  airflow_dag_run_id?: string | null;
+  job_id?: string | null;
+  worker_id?: string | null;
+  airflow_dag_run_id?: string | null; // Backward compatibility
   status: RunStatus | string;
   trigger_type: string;
   started_at?: string | null;
@@ -76,6 +94,7 @@ export interface PipelineRun {
   error_message?: string | null;
   created_at: string;
   updated_at: string;
+  job?: PipelineJob | null;
   task_logs?: TaskLog[];
 }
 

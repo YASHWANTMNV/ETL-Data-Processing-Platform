@@ -169,7 +169,7 @@ export const DashboardOverview: React.FC = () => {
         {/* Pipeline Execution Activity */}
         <Card
           title="Pipeline Execution Activity"
-          subtitle="Live Airflow orchestration history"
+          subtitle="Live ETL pipeline execution history"
           action={
             <Button
               variant="ghost"

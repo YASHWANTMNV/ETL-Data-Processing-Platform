@@ -54,5 +54,5 @@ spark/
 
 In Phase 2, Claude Code will extend this foundation with:
 1. Native Spark DataFrame reader with configurable CSV options (`inferSchema=true`, `mode="PERMISSIVE"`, `columnNameOfCorruptRecord`).
-2. JDBC driver connection for high-throughput parallel writing into MySQL.
+2. JDBC driver connection for high-throughput parallel writing into Supabase PostgreSQL.
 3. Advanced Great Expectations or custom rule definitions configured per dataset.

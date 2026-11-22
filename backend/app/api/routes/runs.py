@@ -2,8 +2,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.schemas.pipeline_run import PipelineRunResponse, PipelineRunListResponse, TaskLogResponse
+from app.schemas.pipeline_run import PipelineRunResponse, PipelineRunListResponse
 from app.repositories.pipeline_repository import PipelineRepository
+from app.services.pipeline_service import PipelineService
 
 router = APIRouter(prefix="/runs", tags=["Pipeline Runs"])
 
@@ -38,4 +39,12 @@ def get_pipeline_run(run_id: str, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Pipeline run with ID '{run_id}' not found."
         )
+    return PipelineRunResponse.model_validate(run)
+
+
+@router.post("/{run_id}/retry", response_model=PipelineRunResponse)
+def retry_pipeline_run(run_id: str, db: Session = Depends(get_db)):
+    """Retries a failed pipeline run by re-queueing its background job."""
+    service = PipelineService(db)
+    run = service.retry_run(run_id)
     return PipelineRunResponse.model_validate(run)
