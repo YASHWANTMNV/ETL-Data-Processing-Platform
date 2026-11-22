@@ -1,20 +1,17 @@
-def test_health_check_endpoint(client):
-    """Validates that the /api/health endpoint returns structured service status."""
-    response = client.get("/api/health")
-    assert response.status_code == 200
-    data = response.json()
+def test_health_check(client):
+    """Tests the /api/health endpoint."""
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    data = resp.json()
     assert "status" in data
-    assert "services" in data
-    assert "fastapi" in data["services"]
-    assert "supabase_postgres" in data["services"]
-    assert "supabase_storage" in data["services"]
-    assert "etl_worker" in data["services"]
+    assert "database" in data
+    assert "storage" in data
 
 
 def test_root_endpoint(client):
-    """Validates root endpoint service info."""
-    response = client.get("/")
-    assert response.status_code == 200
-    data = response.json()
-    assert "service" in data
-    assert "health_check" in data
+    """Tests the root metadata endpoint."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["service"] == "ETL Data Processing Platform"
+    assert "documentation" in data

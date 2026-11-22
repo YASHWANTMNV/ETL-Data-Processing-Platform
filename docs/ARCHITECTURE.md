@@ -1,65 +1,124 @@
-# Architecture & Design Specifications
+# Architecture & System Design Specifications
 
-## 1. System Vision & Workflow
+## 1. System Vision & Core Design Principles
 
-The **Universal Data Pipeline Orchestration Platform** is a dataset-agnostic data engineering system. It does **not** assume any predefined business schema. Users can upload arbitrary CSV datasets with varying columns, delimiters, and encodings.
+The **ETL Data Processing Platform** is a local, lightweight, dataset-agnostic data engineering system. It removes cloud dependencies and container orchestration in favor of a clean, reliable, and verifiable local architecture.
+
+### Core Architectural Principles
+1. **Local & Cloud-Free:** Executes entirely on the local developer machine without cloud services (Supabase, AWS), distributed engines (Airflow, Spark), or mandatory Docker orchestration.
+2. **Immutable Raw Data:** Original uploaded CSV and Excel files are stored immutably in `data/raw/` with collision-safe unique filenames. They are never altered or overwritten.
+3. **Sequential Pipeline Execution:** Registered pipelines execute in strict priority sequence:
+   $$\text{Missing Values} \rightarrow \text{Duplicates} \rightarrow \text{Data Types} \rightarrow \text{Outliers} \rightarrow \text{Standardization} \rightarrow \text{Validation}$$
+4. **Cell-Level Audit Logging:** Every individual modification is recorded with column name, row identifier, before-value, after-value, and transformation reason.
+5. **Non-Destructive Outlier Flagging:** Outliers are detected using Tukey's Interquartile Range (IQR) method and flagged for review without silent record deletion.
+6. **Separated Storage Tiers:** Distinct directories for `raw`, `processed`, `reports`, and `quarantine`.
+7. **Power BI Ready:** Processed datasets and MySQL tables are formatted for immediate consumption in Microsoft Power BI Desktop.
+
+---
+
+## 2. High-Level Architecture Diagram
 
 ```mermaid
-flowchart LR
-    A[Generic CSV File] -->|Upload via Web UI| B[FastAPI Backend]
-    B -->|Immutable Store| C[Supabase Storage: raw-datasets]
-    B -->|Metadata & Schema Sniff| D[Supabase PostgreSQL]
-    B -->|Queue Job: pipeline_jobs| D
-    E[Dedicated Python ETL Worker] -->|FOR UPDATE SKIP LOCKED| D
-    E -->|Download Raw Dataset| C
-    E -->|Execute 6-Stage Transformation| F[Python ETL Engine]
-    F -->|Curated Output| G[Supabase Storage: processed-datasets]
-    F -->|Quarantined Records| H[Supabase Storage: rejected-datasets]
-    F -->|Load Analytical Warehouse| I[Supabase Warehouse: wh_ds_*]
-    I -->|DirectQuery / Import Mode| J[Power BI Desktop Dashboard]
+flowchart TD
+    subgraph UI ["Frontend Tier (React + Vite + TypeScript)"]
+        DASH["DashboardPage (Platform KPIs)"]
+        DS["DatasetsPage (Upload CSV/XLSX & Catalog)"]
+        PIPE["PipelinesPage (Toggle & Runtime Config)"]
+        PROC["ProcessingPage (Execution Engine & Progress)"]
+        REP["ReportsPage (Quality & Audit Logs)"]
+    end
+
+    subgraph API ["Backend API Tier (FastAPI + Uvicorn)"]
+        R_DS["/api/datasets/*"]
+        R_PIPE["/api/pipelines/*"]
+        R_EXEC["/api/datasets/{id}/process & /api/runs/*"]
+        R_REP["/api/reports/*"]
+    end
+
+    subgraph ENGINE ["ETL Engine (Sequential Python Pipelines)"]
+        EXT["Extract (Robust CSV/XLSX Parser)"]
+        P1["1. Missing Value Imputation"]
+        P2["2. Duplicate Detection & Quarantine"]
+        P3["3. Data Type Coercion"]
+        P4["4. IQR Outlier Detection"]
+        P5["5. Whitespace & Casing Standardization"]
+        P6["6. Rule Validation & Constraint Checks"]
+        PUB["Publish (Atomic Write to Processed)"]
+        EXT --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> PUB
+    end
+
+    subgraph STORAGE ["Local Storage Tier"]
+        RAW["data/raw/"]
+        PROCESSED["data/processed/"]
+        REPORTS["data/reports/ (JSON & CSV)"]
+        QUARANTINE["data/quarantine/"]
+    end
+
+    subgraph DB ["Database Tier (MySQL 8.0)"]
+        T_DS[("datasets")]
+        T_REG[("pipeline_registry")]
+        T_RUNS[("pipeline_runs")]
+        T_DET[("pipeline_run_details")]
+        T_REP[("data_quality_reports")]
+        T_LOG[("transformation_logs")]
+        T_QUAR[("quarantined_records")]
+    end
+
+    subgraph BI ["Analytics Tier (Power BI Desktop)"]
+        PBI_MYSQL["MySQL Connector (DirectQuery / Import)"]
+        PBI_FILES["Folder / Processed CSV Connector"]
+    end
+
+    UI -->|REST / JSON| API
+    API -->|Metadata CRUD| DB
+    API -->|Execute| ENGINE
+    ENGINE -->|Read Raw| RAW
+    ENGINE -->|Write Cleaned| PROCESSED
+    ENGINE -->|Write Reports| REPORTS
+    ENGINE -->|Write Rejected| QUARANTINE
+    ENGINE -->|Write Logs & Stats| DB
+
+    DB --> PBI_MYSQL
+    PROCESSED --> PBI_FILES
 ```
 
 ---
 
-## 2. Component Architecture
+## 3. Data Processing Lifecycle
 
-### A. Frontend Layer (React + Vite + TypeScript + Tailwind CSS)
-- **Role:** Enterprise telemetry control center for dataset uploads, pipeline triggering, log inspection, and data quality visualization.
-- **Key Modules:**
-  - `features/dashboard`: Operational telemetry KPIs and real activity feeds.
-  - `features/uploads`: Drag-and-drop CSV validation, upload progress, and immediate pipeline dispatch.
-  - `features/datasets`: Catalog registry with pagination, search, status filters, and schema inspectors.
-  - `features/pipeline-runs`: 6-stage execution logs, duration, status indicators, and task progression.
-  - `features/data-quality`: Visual breakdown of total, valid, rejected, duplicate, and missing values.
-  - `features/integrations`: Health and connectivity verification for Supabase PostgreSQL, Storage, Python ETL Worker, Docker, and Power BI.
-
-### B. Backend API Layer (FastAPI + Pydantic v2 + SQLAlchemy 2.x)
-- **Role:** Handles multipart file uploads, cloud storage mediation, schema sniffing, database metadata CRUD, job queueing, and health inspection.
-- **Key Principles:**
-  - Privilege isolation: Server-side service-role keys are never transmitted to client browser code.
-  - Non-blocking I/O: Async route handlers with connection pooling.
-  - Explicit states: Returns accurate statuses when external services are missing rather than fabricating fake results.
-
-### C. Cloud Storage Layer (Supabase Cloud Storage)
-- **Role:** Private immutable object store with three isolated buckets:
-  - `raw-datasets`: Original uploaded CSV files (`<dataset_id>/original/<filename>.csv`). Never overwritten.
-  - `processed-datasets`: Cleaned, validated columnar outputs (`<dataset_id>/runs/<run_id>/processed_<filename>`).
-  - `rejected-datasets`: Audit records of rows that failed structural or type validation (`<dataset_id>/runs/<run_id>/rejected_<filename>`).
-
-### D. Background Processing (Dedicated Python ETL Worker & PostgreSQL Queue)
-- **Role:** Daemon service that continuously polls `pipeline_jobs` using `SELECT ... FOR UPDATE SKIP LOCKED`.
-- **6-Stage Execution Pipeline:**
-  1. `ingest_raw_data`: Downloads raw file from Supabase Storage (`raw-datasets`) or local staging.
-  2. `detect_schema`: Sanitizes identifiers, infers column data types dynamically without schema assumptions.
-  3. `profile_quality`: Validates rows, checks nulls, calculates quality percentages, and saves `DataQualityReport`.
-  4. `transform_clean`: Cleans strings, strips whitespace, and standardizes null representations.
-  5. `separate_datasets`: Partitions valid records to `processed-datasets` and rejected records to `rejected-datasets`.
-  6. `load_supabase_warehouse`: Creates injection-safe target table (`wh_ds_*`) with proper types and batch inserts curated records.
-
-### E. Analytical Database & Warehouse (Supabase PostgreSQL)
-- **Role:** Dual responsibility for application metadata tables and dynamically generated warehouse tables:
-  - **Metadata Tables:** `datasets`, `dataset_schema_versions`, `pipeline_runs`, `pipeline_jobs`, `pipeline_task_logs`, `data_quality_reports`.
-  - **Warehouse Tables:** Dynamically created tables named safely (`wh_ds_<clean_uuid>`), populated in batch transactions.
-
-### F. Business Intelligence (Microsoft Power BI Desktop)
-- **Role:** Executive reporting and operational dashboards connecting directly to Supabase PostgreSQL using native PostgreSQL connector (supporting both **Import mode** and **DirectQuery mode**).
+```
+[Upload Request]
+       |
+       v
+[File Validation] ---> Verify extension (.csv, .xlsx) and size (<= 100MB)
+       |
+       v
+[Raw Storage] -------> Write immutable copy to data/raw/<uuid>_<filename>
+       |
+       v
+[MySQL Register] ----> Insert row into `datasets` with 'uploaded' status
+       |
+       v
+[ETL Trigger] -------> Load DataFrame into memory
+       |
+       +---> Stage 1: Impute missing values (Mean/Median/Mode/Constant)
+       |
+       +---> Stage 2: Identify exact and key duplicates (Quarantine duplicates)
+       |
+       +---> Stage 3: Coerce datatypes (Numeric, ISO-8601 dates)
+       |
+       +---> Stage 4: Detect outliers via IQR (Flag without deleting)
+       |
+       +---> Stage 5: Trim whitespace, standardize casing, map categories
+       |
+       +---> Stage 6: Enforce required columns, nullability, email formats
+       |
+       v
+[Atomic Publication] -> Write cleaned dataset to data/processed/processed_<filename>
+       |
+       v
+[Reports & Audit] ----> Write JSON quality report & CSV transformation log to data/reports/
+       |
+       v
+[MySQL Update] -------> Update `datasets.processing_status` = 'completed'
+```

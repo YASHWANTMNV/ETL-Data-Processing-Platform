@@ -1,6 +1,6 @@
 # REST API Reference
 
-The platform backend provides a RESTful API built on **FastAPI**. Interactive OpenAPI documentation is accessible at `/docs` and ReDoc at `/redoc`.
+The backend provides a RESTful API built on **FastAPI** with interactive OpenAPI documentation available at `/docs` and ReDoc at `/redoc`.
 
 Base URL: `http://localhost:8000/api`
 
@@ -9,38 +9,24 @@ Base URL: `http://localhost:8000/api`
 ## 1. System Health
 
 ### `GET /api/health`
-Returns the operational health and connectivity status of the FastAPI backend, Supabase PostgreSQL database, Supabase Cloud Storage, and Python ETL background worker.
+Returns the operational health of the FastAPI service, MySQL database connectivity, and local storage directories.
 
 **Response `200 OK`:**
 ```json
 {
   "status": "healthy",
-  "timestamp": "2026-11-08T12:00:00.000000",
-  "version": "0.1.0",
+  "service": "ETL Data Processing Platform",
   "environment": "development",
-  "services": {
-    "fastapi": {
-      "name": "FastAPI Backend Server",
-      "status": "connected",
-      "details": "Host: 0.0.0.0:8000, Mode: development",
-      "latency_ms": 0.5
-    },
-    "supabase_postgres": {
-      "name": "Supabase PostgreSQL Database",
-      "status": "connected",
-      "details": "Supabase Managed PostgreSQL connection active.",
-      "latency_ms": 1.45
-    },
-    "supabase_storage": {
-      "name": "Supabase Cloud Storage",
-      "status": "connected",
-      "details": "Supabase Storage connected: raw-datasets, processed-datasets, rejected-datasets"
-    },
-    "etl_worker": {
-      "name": "Python ETL Worker Daemon",
-      "status": "connected",
-      "details": "Worker 'worker-YASHWANT-8315b78b' is active. (Jobs: 0 queued, 0 running, 2 completed)"
-    }
+  "database": {
+    "connected": true,
+    "engine": "MySQL 8.0"
+  },
+  "storage": {
+    "status": "available",
+    "raw_dir": "data/raw",
+    "processed_dir": "data/processed",
+    "reports_dir": "data/reports",
+    "quarantine_dir": "data/quarantine"
   }
 }
 ```
@@ -49,161 +35,152 @@ Returns the operational health and connectivity status of the FastAPI backend, S
 
 ## 2. Dataset Management
 
-### `GET /api/datasets`
-Retrieves a paginated list of datasets registered in the warehouse.
+### `POST /api/datasets/upload`
+Uploads a CSV or Excel (`.xlsx`) dataset. The file is validated, stored immutably in `data/raw/`, and registered in MySQL.
 
-**Query Parameters:**
-- `page` (int, default: 1): Page number
-- `page_size` (int, default: 20): Results per page
-- `status` (string, optional): Filter by dataset status (`uploaded`, `validating`, `processing`, `ready`, `failed`)
-- `search` (string, optional): Case-insensitive search on dataset name or filename
+- **Request:** `multipart/form-data`
+  - `file`: CSV or XLSX file
+  - `dataset_name` (string, optional): Custom friendly name
+- **Response `201 Created`:**
+```json
+{
+  "id": "e8a946b9-38b4-4e7a-97c3-294b4b21d51f",
+  "dataset_name": "Sales Q3 Report",
+  "original_filename": "sales_q3.xlsx",
+  "raw_file_path": "data/raw/e8a946b9_sales_q3.xlsx",
+  "processed_file_path": null,
+  "file_format": "xlsx",
+  "row_count": 1000,
+  "column_count": 12,
+  "upload_timestamp": "2026-11-22T10:00:00Z",
+  "processing_status": "uploaded"
+}
+```
+
+### `GET /api/datasets`
+Lists registered datasets with pagination and optional search/status filters.
+- **Query parameters:** `page` (default: 1), `page_size` (default: 20), `status`, `search`.
+
+### `GET /api/datasets/{dataset_id}`
+Retrieves metadata for a specific dataset.
+
+### `GET /api/datasets/{dataset_id}/download/raw`
+Downloads the original untouched uploaded file from `data/raw/`.
+
+### `GET /api/datasets/{dataset_id}/download/processed`
+Downloads the cleaned, processed dataset from `data/processed/`.
+
+---
+
+## 3. Pipeline Registry
+
+### `GET /api/pipelines`
+Returns all registered ETL pipelines sorted by `execution_order`.
 
 **Response `200 OK`:**
 ```json
 {
   "items": [
     {
-      "id": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62",
-      "name": "Q3 Sales Ingestion",
-      "description": "Quarterly transactional records",
-      "original_filename": "q3_sales.csv",
-      "file_size_bytes": 1048576,
-      "raw_storage_path": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62/original/q3_sales.csv",
-      "processed_storage_path": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62/runs/r-5678/processed_q3_sales.csv",
-      "rejected_storage_path": null,
-      "status": "ready",
-      "row_count": 10000,
-      "column_count": 8,
-      "target_table_name": "wh_ds_e4b6c310449e4a6c9481",
-      "created_at": "2026-11-08T12:10:00",
-      "updated_at": "2026-11-08T12:15:00"
+      "id": "pipe-missing",
+      "pipeline_name": "Missing Value Handler",
+      "description": "Detects missing values and performs imputation or dropping.",
+      "module_name": "missing_values",
+      "enabled": true,
+      "execution_order": 1,
+      "configuration": { "strategy": "mean" },
+      "created_at": "2026-11-22T08:00:00Z"
     }
   ],
-  "total": 1,
-  "page": 1,
-  "page_size": 20
+  "total": 6
+}
+```
+
+### `PUT /api/pipelines/{pipeline_id}/toggle`
+Enables or disables a pipeline and/or updates its runtime configuration.
+- **Request Body:**
+```json
+{
+  "enabled": true,
+  "configuration": {
+    "strategy": "median",
+    "iqr_multiplier": 1.5
+  }
 }
 ```
 
 ---
 
-### `POST /api/datasets/upload`
-Uploads a generic CSV file, verifies constraints, uploads to Supabase Storage, infers schema preview, and registers metadata in Supabase PostgreSQL.
+## 4. Pipeline Execution
 
-**Content-Type:** `multipart/form-data`
-
-**Form Parameters:**
-- `file` (File, required): The CSV dataset file
-- `name` (string, required): Friendly display name
-- `description` (string, optional): Descriptive summary
-
-**Constraints:**
-- Must have `.csv` extension
-- Maximum file size: Configured by `MAX_UPLOAD_SIZE_MB` (default: 100MB)
-- File must not be empty (0 bytes)
-
-**Response `201 Created`:**
-Returns the newly created `DatasetResponse` object.
-
----
-
-### `GET /api/datasets/{dataset_id}`
-Retrieves complete metadata for a specific dataset.
-
-**Response `200 OK`:** Returns `DatasetResponse`.
-**Response `404 Not Found`:** Returned if dataset ID does not exist.
-
----
-
-### `GET /api/datasets/{dataset_id}/schema`
-Retrieves the inferred column schema, delimiter, encoding, and column types.
+### `POST /api/datasets/{dataset_id}/process`
+Triggers sequential execution of all enabled pipelines on the target dataset.
 
 **Response `200 OK`:**
 ```json
 {
-  "dataset_id": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62",
-  "version_number": 1,
-  "schema_definition": {
-    "columns": [
-      { "name": "customer_id", "data_type": "string", "nullable": true, "sample_values": [] },
-      { "name": "amount", "data_type": "string", "nullable": true, "sample_values": [] }
-    ],
-    "total_columns": 2,
-    "detected_delimiter": ",",
-    "detected_encoding": "utf-8",
-    "has_header": true
-  },
-  "detected_delimiter": ",",
-  "detected_encoding": "utf-8",
-  "has_header": true,
-  "created_at": "2026-11-08T12:10:00"
+  "id": "run-4f9e1a8b-...",
+  "dataset_id": "e8a946b9-...",
+  "dataset_name": "Sales Q3 Report",
+  "status": "completed",
+  "started_at": "2026-11-22T10:05:00Z",
+  "completed_at": "2026-11-22T10:05:01Z",
+  "execution_duration": 342.5,
+  "error_message": null,
+  "details": [
+    {
+      "pipeline_id": "pipe-missing",
+      "pipeline_name": "Missing Value Handler",
+      "detected_count": 14,
+      "modified_count": 14,
+      "removed_count": 0,
+      "flagged_count": 0,
+      "execution_status": "success",
+      "execution_details": { "imputed_columns": { "age": "median", "salary": "mean" } }
+    }
+  ]
 }
 ```
-
----
-
-### `GET /api/datasets/{dataset_id}/quality`
-Retrieves the latest data quality profiling report for a dataset.
-
-**Response `200 OK`:**
-```json
-{
-  "id": "q-1234",
-  "dataset_id": "e4b6c310-449e-4a6c-9481-9bdfa0a19c62",
-  "run_id": "r-5678",
-  "total_records": 10000,
-  "valid_records": 9850,
-  "rejected_records": 150,
-  "duplicate_rows": 25,
-  "missing_values_count": 48,
-  "column_statistics": {
-    "amount": { "null_count": 12, "null_percentage": 0.12, "approx_distinct_count": 450 }
-  },
-  "validation_rules_applied": {
-    "structural_column_count": true,
-    "empty_row_detection": true
-  },
-  "created_at": "2026-11-08T12:15:00"
-}
-```
-**Response `404 Not Found`:** Returned if quality report has not been generated yet.
-
----
-
-### `POST /api/datasets/{dataset_id}/runs`
-Triggers an ETL pipeline execution for the given dataset by enqueuing a job in the PostgreSQL queue.
-
-**Request Body (optional):**
-```json
-{
-  "trigger_type": "manual"
-}
-```
-
-**Response `201 Created`:**
-Returns `PipelineRunResponse` showing initial status (`queued`) with all 6 stages initialized in pending status.
-
----
-
-## 3. Pipeline Runs
 
 ### `GET /api/runs`
-Lists all pipeline runs across datasets with pagination and status filters.
-
-**Query Parameters:**
-- `page` (int, default: 1)
-- `page_size` (int, default: 20)
-- `dataset_id` (string, optional)
-- `status` (string, optional): Filter by `queued`, `running`, `success`, `failed`, `cancelled`
-
----
+Lists historical pipeline execution runs with pagination and status filters.
 
 ### `GET /api/runs/{run_id}`
-Retrieves detailed telemetry for a single execution run, including 6-stage execution sequence, worker ID, job ID, and duration.
+Returns full execution details and per-pipeline breakdown for a specific run.
 
 ---
 
-### `POST /api/runs/{run_id}/retry`
-Retries a failed pipeline run by re-queueing its job in the PostgreSQL queue and resetting task stages to `pending`.
+## 5. Reports & Audit Logging
 
-**Response `200 OK`:** Returns `PipelineRunResponse` with status `queued`.
+### `GET /api/reports`
+Lists high-level data quality reports.
+
+### `GET /api/reports/{run_id}`
+Retrieves quality metrics for a specific run (original vs final rows, missing values, duplicates, outliers, invalid values).
+
+### `GET /api/reports/{run_id}/transformations`
+Retrieves cell-level transformation audit logs.
+- **Query parameters:** `limit` (default: 500)
+- **Response items:**
+```json
+[
+  {
+    "id": "trans-1",
+    "dataset_id": "e8a946b9-...",
+    "run_id": "run-4f9e1a8b-...",
+    "pipeline_id": "pipe-missing",
+    "column_name": "age",
+    "row_identifier": "3",
+    "original_value": null,
+    "corrected_value": "34.0",
+    "transformation_reason": "Median numerical imputation",
+    "created_at": "2026-11-22T10:05:00Z"
+  }
+]
+```
+
+### `GET /api/reports/{run_id}/download`
+Downloads the machine-readable JSON quality report.
+
+### `GET /api/reports/{run_id}/download/csv`
+Downloads the complete transformation audit log as a CSV file.

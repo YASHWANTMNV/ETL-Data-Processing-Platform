@@ -1,10 +1,5 @@
-import { apiClient } from './api';
-import {
-  Dataset,
-  DatasetListResponse,
-  DatasetSchemaResponse,
-  DataQualityReport,
-} from '../types';
+import { apiClient, API_BASE_URL } from './api';
+import { Dataset, DatasetListResponse } from '../types';
 
 export const datasetService = {
   async getDatasets(params?: {
@@ -26,15 +21,13 @@ export const datasetService = {
 
   async uploadDataset(
     file: File,
-    name: string,
-    description?: string,
+    datasetName?: string,
     onProgress?: (percent: number) => void
   ): Promise<Dataset> {
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('name', name);
-    if (description) {
-      formData.append('description', description);
+    if (datasetName) {
+      formData.append('dataset_name', datasetName);
     }
 
     const response = await apiClient.post<Dataset>('/datasets/upload', formData, {
@@ -54,17 +47,49 @@ export const datasetService = {
     return response.data;
   },
 
-  async getDatasetSchema(id: string): Promise<DatasetSchemaResponse> {
-    const response = await apiClient.get<DatasetSchemaResponse>(
-      `/datasets/${id}/schema`
-    );
-    return response.data;
+  getRawDownloadUrl(id: string): string {
+    return `${API_BASE_URL}/datasets/${id}/download/raw`;
   },
 
-  async getDatasetQuality(id: string): Promise<DataQualityReport> {
-    const response = await apiClient.get<DataQualityReport>(
-      `/datasets/${id}/quality`
-    );
-    return response.data;
+  getProcessedDownloadUrl(id: string): string {
+    return `${API_BASE_URL}/datasets/${id}/download/processed`;
+  },
+
+  async downloadRaw(id: string, filename: string): Promise<void> {
+    const response = await apiClient.get(`/datasets/${id}/download/raw`, {
+      responseType: 'blob',
+    });
+    const blob = new Blob([response.data]);
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+  },
+
+  async downloadRawDataset(id: string, filename: string): Promise<void> {
+    return this.downloadRaw(id, filename);
+  },
+
+  async downloadProcessed(id: string, filename: string): Promise<void> {
+    const response = await apiClient.get(`/datasets/${id}/download/processed`, {
+      responseType: 'blob',
+    });
+    const blob = new Blob([response.data]);
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+  },
+
+  async downloadProcessedDataset(id: string, filename: string): Promise<void> {
+    return this.downloadProcessed(id, filename);
   },
 };

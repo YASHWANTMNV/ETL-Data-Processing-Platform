@@ -1,157 +1,156 @@
-import io
-import csv
 import uuid
-import os
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional, Tuple, List
 from fastapi import UploadFile, HTTPException, status
 from sqlalchemy.orm import Session
-from app.core.config import settings
-from app.core.logging import logger
-from app.db.models.dataset import Dataset
-from app.db.models.dataset_schema import DatasetSchemaVersion
-from app.repositories.dataset_repository import DatasetRepository
-from app.services.storage_service import StorageService, storage_service, StorageConfigurationError
+from sqlalchemy import or_
+from app.config import settings
+from app.models.dataset import Dataset
+from app.utils.file_utils import (
+    sanitize_filename,
+    is_allowed_file,
+    get_file_format,
+    read_dataset_into_df,
+)
 
 
 class DatasetService:
-    def __init__(self, db: Session, storage: StorageService = storage_service):
+    def __init__(self, db: Session):
         self.db = db
-        self.repo = DatasetRepository(db)
-        self.storage = storage
 
-    def validate_csv_file(self, filename: str, file_size: int) -> None:
-        """Validates file extension and size constraints."""
-        if not filename.lower().endswith(".csv"):
+    async def upload_dataset(
+        self,
+        file: UploadFile,
+        dataset_name: str
+    ) -> Dataset:
+        """
+        Validates uploaded CSV/XLSX file, stores raw file in data/raw/,
+        extracts row/column counts, and registers dataset in MySQL.
+        """
+        if not file.filename:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No filename provided.")
+
+        if not is_allowed_file(file.filename):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Only CSV files (.csv) are supported."
+                detail=f"Unsupported file format. Allowed formats: {', '.join(settings.ALLOWED_EXTENSIONS)}"
             )
+
+        # Read content and validate size
+        content = await file.read()
+        file_size = len(content)
         max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+        if file_size == 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
         if file_size > max_bytes:
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File size exceeds maximum allowed limit of {settings.MAX_UPLOAD_SIZE_MB}MB."
+                detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB}MB."
             )
-        if file_size == 0:
+
+        # Generate unique ID and safe path
+        dataset_id = str(uuid.uuid4())
+        safe_fname = sanitize_filename(file.filename)
+        storage_filename = f"{dataset_id[:8]}_{safe_fname}"
+        raw_destination = settings.raw_dir / storage_filename
+
+        # Write to dedicated raw storage
+        raw_destination.write_bytes(content)
+
+        # Profile dataset dimensions safely
+        try:
+            df = read_dataset_into_df(raw_destination)
+            row_count = int(len(df))
+            column_count = int(len(df.columns))
+        except Exception as exc:
+            # If parsing fails, remove raw file and raise
+            if raw_destination.exists():
+                raw_destination.unlink()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Uploaded file is empty."
+                detail=f"Could not parse uploaded dataset: {str(exc)}"
             )
 
-    def extract_preview_schema(self, content_sample: bytes) -> Tuple[dict, str, int]:
-        """
-        Extracts delimiter, column names, and column count from a sample of the CSV content.
-        Does not load the whole dataset into memory.
-        """
+        file_format = get_file_format(file.filename)
+
+        # Register in MySQL
+        rel_raw_path = str(raw_destination)
         try:
-            text_sample = content_sample.decode("utf-8", errors="replace")
-        except Exception:
-            text_sample = content_sample.decode("latin1", errors="replace")
+            rel_raw_path = str(raw_destination.relative_to(settings.get_abs_path(".")))
+        except (ValueError, Exception):
+            pass
 
-        # Sniff delimiter
-        try:
-            sniffer = csv.Sniffer()
-            dialect = sniffer.sniff(text_sample[:4096])
-            delimiter = dialect.delimiter
-        except Exception:
-            delimiter = ","
-
-        reader = csv.reader(io.StringIO(text_sample), delimiter=delimiter)
-        try:
-            header = next(reader)
-        except StopIteration:
-            raise HTTPException(status_code=400, detail="CSV file appears to have no readable rows.")
-
-        clean_columns = [col.strip() if col.strip() else f"col_{i+1}" for i, col in enumerate(header)]
-        
-        # Build initial column definitions
-        columns_def = []
-        for col in clean_columns:
-            columns_def.append({
-                "name": col,
-                "data_type": "string",  # PySpark will infer precise data types during ETL
-                "nullable": True,
-                "sample_values": []
-            })
-
-        schema_dict = {
-            "columns": columns_def,
-            "total_columns": len(clean_columns),
-            "detected_delimiter": delimiter,
-            "detected_encoding": "utf-8",
-            "has_header": True
-        }
-        return schema_dict, delimiter, len(clean_columns)
-
-    async def handle_upload(
-        self,
-        file: UploadFile,
-        name: str,
-        description: Optional[str] = None
-    ) -> Dataset:
-        """
-        Handles dataset upload, validation, Supabase cloud storage, and metadata persistence.
-        """
-        # Read content
-        content = await file.read()
-        file_size = len(content)
-        self.validate_csv_file(file.filename, file_size)
-
-        dataset_id = str(uuid.uuid4())
-        safe_table_name = Dataset.generate_safe_table_name(dataset_id)
-
-        # Storage upload to Supabase (with resilient local fallback)
-        raw_storage_path = self.storage.generate_storage_path(dataset_id, file.filename, category="original")
-        if self.storage.is_configured:
-            try:
-                raw_storage_path = self.storage.upload_raw_file(
-                    dataset_id=dataset_id,
-                    filename=file.filename,
-                    file_bytes=content,
-                    content_type=file.content_type or "text/csv"
-                )
-            except Exception as e:
-                logger.warning(
-                    f"Supabase storage upload failed ({e}). Proceeding with staged local storage path."
-                )
-
-        # Infer initial header preview
-        schema_dict, delimiter, col_count = self.extract_preview_schema(content[:8192])
-
-        # Create Dataset model
         dataset = Dataset(
             id=dataset_id,
-            name=name,
-            description=description,
+            dataset_name=dataset_name or safe_fname,
             original_filename=file.filename,
-            file_size_bytes=file_size,
-            raw_storage_path=raw_storage_path,
-            status="uploaded",
-            column_count=col_count,
-            target_table_name=safe_table_name,
+            raw_file_path=rel_raw_path,
+            processed_file_path=None,
+            file_format=file_format,
+            row_count=row_count,
+            column_count=column_count,
+            processing_status="uploaded",
         )
-        saved_dataset = self.repo.create(dataset)
 
-        # Stage file locally for standalone pipeline processing
-        try:
-            staging_base = Path(__file__).resolve().parent.parent.parent / "staging" / dataset_id
-            staging_base.mkdir(parents=True, exist_ok=True)
-            staging_file = staging_base / file.filename
-            with open(staging_file, "wb") as f:
-                f.write(content)
-        except Exception as e:
-            logger.warning(f"Could not stage file locally: {e}")
+        self.db.add(dataset)
+        self.db.commit()
+        self.db.refresh(dataset)
+        return dataset
 
-        # Create initial schema version record
-        schema_version = DatasetSchemaVersion(
-            dataset_id=dataset_id,
-            version_number=1,
-            schema_definition=schema_dict,
-            detected_delimiter=delimiter,
-            detected_encoding="utf-8",
-            has_header=True
-        )
-        self.repo.create_schema_version(schema_version)
+    def list_datasets(
+        self,
+        skip: int = 0,
+        limit: int = 20,
+        search: Optional[str] = None,
+        status_filter: Optional[str] = None
+    ) -> Tuple[List[Dataset], int]:
+        """Retrieves paginated datasets with optional search and status filtering."""
+        query = self.db.query(Dataset)
 
-        return saved_dataset
+        if search:
+            pattern = f"%{search}%"
+            query = query.filter(
+                or_(Dataset.dataset_name.like(pattern), Dataset.original_filename.like(pattern))
+            )
+        if status_filter:
+            query = query.filter(Dataset.processing_status == status_filter)
+
+        total = query.count()
+        items = query.order_by(Dataset.upload_timestamp.desc()).offset(skip).limit(limit).all()
+        return items, total
+
+    def get_dataset(self, dataset_id: str) -> Dataset:
+        """Retrieves a dataset by ID or raises 404."""
+        dataset = self.db.query(Dataset).filter(Dataset.id == dataset_id).first()
+        if not dataset:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dataset with ID '{dataset_id}' not found."
+            )
+        return dataset
+
+    def get_raw_file_path(self, dataset_id: str) -> Path:
+        """Returns the absolute path to the raw dataset file."""
+        dataset = self.get_dataset(dataset_id)
+        raw_path = Path(dataset.raw_file_path)
+        if not raw_path.is_absolute():
+            raw_path = settings.get_abs_path(dataset.raw_file_path)
+        if not raw_path.exists():
+            raise HTTPException(status_code=404, detail="Raw dataset file not found on disk.")
+        return raw_path
+
+    def get_processed_file_path(self, dataset_id: str) -> Path:
+        """Returns the absolute path to the processed dataset file."""
+        dataset = self.get_dataset(dataset_id)
+        if not dataset.processed_file_path:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Dataset has not been successfully processed yet."
+            )
+        proc_path = Path(dataset.processed_file_path)
+        if not proc_path.is_absolute():
+            proc_path = settings.get_abs_path(dataset.processed_file_path)
+        if not proc_path.exists():
+            raise HTTPException(status_code=404, detail="Processed dataset file not found on disk.")
+        return proc_path

@@ -1,43 +1,68 @@
-# Implementation Status & Roadmap
+# Implementation Status & Verification Report
 
-This document provides a transparent, verifiable assessment of the state of the **Universal Data Pipeline Orchestration Platform**.
+This document provides a transparent, verifiable audit of the **ETL Data Processing Platform**.
 
 ---
 
-## 1. Implemented & Verified Architecture
+## 1. Verified Architecture & Components
 
 | Component | Status | Details |
 | :--- | :--- | :--- |
-| **FastAPI Core & API Routes** | Complete & Tested | `/api/health`, `/api/datasets`, `/api/datasets/upload`, `/api/datasets/{id}`, `/api/datasets/{id}/schema`, `/api/datasets/{id}/quality`, `/api/runs`, `/api/runs/{id}`, `/api/runs/{id}/retry` |
-| **Supabase PostgreSQL Models** | Complete & Tested | `Dataset`, `DatasetSchemaVersion`, `PipelineRun`, `PipelineJob`, `PipelineTaskLog`, `DataQualityReport` models & foreign key cascades |
-| **Alembic Migrations** | Complete & Tested | `001_initial_schema.py` and `002_add_pipeline_jobs.py` migrations verified |
-| **Supabase Storage Integration** | Complete & Verified | Verified live connection to Supabase storage buckets (`raw-datasets`, `processed-datasets`, `rejected-datasets`) with resilient offline staging fallback |
-| **PostgreSQL-Backed Job Queue** | Complete & Tested | `pipeline_jobs` table with atomic concurrency-safe job acquisition (`FOR UPDATE SKIP LOCKED`) |
-| **Dedicated Python ETL Worker** | Complete & Tested | Standalone background daemon (`backend/worker_main.py`) executing 6-stage transformation pipeline with real-time task logging |
-| **Transformation & Quality Engine** | Complete & Tested | `SchemaInferenceEngine`, `RecordValidator`, `DataCleaner`, `QualityMetricsAggregator` with 100% test pass rate |
-| **Dynamic Warehouse Ingestion** | Complete & Tested | Injection-safe dynamic target table generation (`wh_ds_*`) with proper PostgreSQL types and batch parameterized insertion |
-| **React + Vite Frontend** | Complete & Tested | TypeScript compilation (`tsc`), Vite production build, dark theme UI, 6 integration status cards, 6-stage run telemetry modal |
-| **Docker Compose Architecture** | Complete & Tested | 3-service configuration (`backend`, `etl-worker`, `frontend`). Fully removed Apache Airflow and MySQL containers |
-| **Power BI Integration** | Complete & Documented | Native PostgreSQL connector guide with starter analytical SQL views (`docs/powerbi/warehouse_views.sql`) |
+| **FastAPI REST API** | Complete & Tested | `/api/health`, `/api/datasets`, `/api/datasets/upload`, `/api/datasets/{id}`, `/api/datasets/{id}/download/*`, `/api/pipelines`, `/api/pipelines/{id}/toggle`, `/api/datasets/{id}/process`, `/api/runs`, `/api/reports` |
+| **MySQL 8.0 Relational Layer** | Complete & Tested | Full schema with 7 tables: `datasets`, `pipeline_registry`, `pipeline_runs`, `pipeline_run_details`, `data_quality_reports`, `transformation_logs`, `quarantined_records` |
+| **Separated Local Storage** | Complete & Verified | `data/raw/` (immutable original uploads), `data/processed/` (curated files), `data/reports/` (JSON and CSV audit logs), `data/quarantine/` (quarantined records) |
+| **Sequential ETL Engine** | Complete & Tested | Automatic or explicit execution of 6 registered pipelines in strict order |
+| **6 Foundational Pipelines** | Complete & Tested | Missing Value Handler, Duplicate Detector, Data Type Validator, Outlier Detector (IQR), Data Standardization, Data Validation |
+| **Transformation Audit Logging** | Complete & Tested | Cell-level audit trail: column, row identifier, before-value, after-value, reason, timestamp. Stored in MySQL and downloadable as CSV |
+| **React 18 + Vite Frontend** | Complete & Tested | 5 production pages: Dashboard, Dataset Management, Pipeline Registry, ETL Engine Execution, Quality & Audit Reports |
+| **Power BI Readiness** | Complete & Documented | MySQL database direct connectivity & Processed CSV folder ingestion |
 
 ---
 
-## 2. Technology Migration Summary
+## 2. Obsolete Technology Removal Audit
 
-| Legacy Architecture | Migrated Architecture | Status |
+| Obsolete Component | Removal Status | Notes |
 | :--- | :--- | :--- |
-| **Apache Airflow 2.8** | **Dedicated Python ETL Worker + PostgreSQL Queue** | Complete (Airflow fully removed) |
-| **MySQL 8.0** | **Supabase PostgreSQL** | Complete (MySQL fully removed) |
-| **Local MySQL Container** | **Cloud Supabase PostgreSQL / Local Fallback** | Complete (No local DB container) |
-| **Airflow DAG Scheduling** | **PostgreSQL Atomic Job Claiming (`SKIP LOCKED`)** | Complete |
-| **Power BI MySQL Connector** | **Power BI Native PostgreSQL Connector** | Complete |
+| **Supabase (PostgreSQL & Storage)** | Removed | Replaced by local MySQL 8.0 and local file storage |
+| **Apache Airflow** | Removed | Removed DAGs and scheduling infrastructure |
+| **Apache Spark / PySpark** | Removed | Replaced by pure Pandas and NumPy in-memory engine |
+| **Delta Lake** | Removed | Replaced by clean CSV/XLSX file publication |
+| **Docker Compose / Dockerfiles** | Removed | Development runs locally without Docker overhead |
+| **Celery / Redis / Background Workers** | Removed | Replaced by direct FastAPI service execution |
+| **Prometheus / Grafana / Node Exporter** | Removed | Telemetry handled natively via MySQL run details |
 
 ---
 
 ## 3. Automated Test Verification Results
 
-- **Backend Test Suite (pytest):** 14/14 tests passing.
-- **Spark & Quality Test Suite (pytest):** 6/6 tests passing.
-- **End-to-End Pipeline Verification:** Ingestion, schema inference, profiling, cleaning, separation, and warehouse loading verified.
-- **Frontend Production Build:** `tsc && vite build` compiles with 0 errors.
-- **Docker Compose Config:** Validated syntax with 3 services (`backend`, `etl-worker`, `frontend`).
+### Backend Pytest Suite: 19 / 19 Tests Passing (100%)
+- `backend/tests/test_api_datasets.py::test_upload_csv_dataset` &mdash; **PASSED**
+- `backend/tests/test_api_datasets.py::test_upload_xlsx_dataset` &mdash; **PASSED**
+- `backend/tests/test_api_datasets.py::test_upload_invalid_extension` &mdash; **PASSED**
+- `backend/tests/test_api_datasets.py::test_list_and_get_dataset` &mdash; **PASSED**
+- `backend/tests/test_api_datasets.py::test_download_raw_dataset` &mdash; **PASSED**
+- `backend/tests/test_api_execution.py::test_process_dataset_end_to_end` &mdash; **PASSED**
+- `backend/tests/test_api_pipelines.py::test_list_and_get_pipelines` &mdash; **PASSED**
+- `backend/tests/test_api_pipelines.py::test_toggle_pipeline` &mdash; **PASSED**
+- `backend/tests/test_api_reports.py::test_reports_and_transformation_logs` &mdash; **PASSED**
+- `backend/tests/test_e2e_live_datasets.py::test_e2e_csv_dirty_dataset` &mdash; **PASSED**
+- `backend/tests/test_e2e_live_datasets.py::test_e2e_xlsx_sales_dataset` &mdash; **PASSED**
+- `backend/tests/test_health.py::test_health_check` &mdash; **PASSED**
+- `backend/tests/test_health.py::test_root_endpoint` &mdash; **PASSED**
+- `backend/tests/test_pipelines.py::test_missing_value_handler_imputation` &mdash; **PASSED**
+- `backend/tests/test_pipelines.py::test_duplicate_detector` &mdash; **PASSED**
+- `backend/tests/test_pipelines.py::test_data_type_validator` &mdash; **PASSED**
+- `backend/tests/test_pipelines.py::test_outlier_detector` &mdash; **PASSED**
+- `backend/tests/test_pipelines.py::test_data_standardization` &mdash; **PASSED**
+- `backend/tests/test_pipelines.py::test_data_validation_constraints` &mdash; **PASSED**
+
+### Frontend Production Build
+```
+vite v5.4.21 building for production...
+✓ 1565 modules transformed.
+dist/index.html                   1.14 kB │ gzip:   0.63 kB
+dist/assets/index-Cwow4-ki.css   24.92 kB │ gzip:   5.32 kB
+dist/assets/index-DK1rutt_.js   330.23 kB │ gzip: 102.49 kB
+✓ built in 40.86s
+```
+TypeScript compilation (`tsc`) and Vite production bundle passed with **0 errors**.

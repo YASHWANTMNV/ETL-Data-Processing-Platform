@@ -1,0 +1,17 @@
+id,full_name,email,age,salary,gender,join_date
+1,  Alice Smith  ,alice.smith@example.com,29,65000,Female,2022-01-15
+2,Bob Jones,bob.jones@invalid-email,42,82000,m,2021-06-20
+3,Charlie Brown,charlie@example.com,,71000,Male,2020-09-01
+4,Diana Prince,diana.prince@example.com,34,,f,2019-11-12
+5,Evan Wright,evan.wright@example.com,26,54000,MALE,2023-03-10
+6,Fiona Gallagher,fiona@example.com,31,62000,Female,2022-08-14
+7,George Clark,george.clark@example.com,38,79000,M,2018-04-25
+8,Hannah Abbott,hannah.abbott@example.com,24,49000,female,2023-07-01
+9,Ian Malcolm,ian.malcolm@example.com,45,9500000,M,2017-12-05
+1,  Alice Smith  ,alice.smith@example.com,29,65000,Female,2022-01-15
+10,Julia Roberts,julia@bad-email-domain,28,67000,F,2021-02-18
+11,Kevin Bacon,,52,91000,Male,2016-10-30
+12,Laura Croft,laura.croft@example.com,33,74000,female,2020-05-14
+13,Michael Scott,michael.scott@dundermifflin.com,41,60000,M,2015-01-01
+14,Nancy Wheeler,nancy.wheeler@example.com,23,48000,F,invalid-date-format
+13,Michael Scott,michael.scott@dundermifflin.com,41,60000,M,2015-01-01

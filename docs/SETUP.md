@@ -1,124 +1,102 @@
-# Installation & Local Setup Guide
+# Local Installation & Setup Guide
 
 ## 1. Prerequisites
-Ensure you have the following installed on your host machine:
+Ensure you have the following installed on your machine:
 - **Python:** 3.11+
-- **Node.js:** v18+ (Node 20+ recommended)
-- **npm:** v9+
-- **Git:** Latest
-- **Docker Desktop & Docker Compose:** For containerized multi-service deployment.
-- **Supabase Account:** Access to your Supabase project (URL, service role key, PostgreSQL pooler credentials).
+- **Node.js:** 18+ (Node 20+ recommended) & npm
+- **MySQL Server:** 8.0+
 
 ---
 
-## 2. Environment Configuration
+## 2. MySQL Database Setup
 
-1. Clone or navigate to the repository root:
+1. Start your local MySQL service (e.g., Windows Services `MySQL80` or via command line).
+2. Create the database and import the foundational schema:
    ```bash
-   cd "d:/ETL Pipeline"
+   mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS etl_platform;"
+   mysql -u root -p etl_platform < database/schema.sql
+   ```
+3. Verify that the tables were created:
+   ```bash
+   mysql -u root -p -e "USE etl_platform; SHOW TABLES;"
+   ```
+   You should see 7 tables:
+   - `datasets`
+   - `pipeline_registry`
+   - `pipeline_runs`
+   - `pipeline_run_details`
+   - `data_quality_reports`
+   - `transformation_logs`
+   - `quarantined_records`
+
+---
+
+## 3. Backend Setup (FastAPI)
+
+1. Navigate to the project root:
+   ```bash
+   cd "D:\ETL Pipeline"
    ```
 
-2. Copy the environment configuration template:
+2. Configure `.env`:
    ```bash
    cp .env.example .env
    ```
-
-3. Update `.env` with your Supabase credentials:
-   - `SUPABASE_URL`: e.g. `https://txnsjmgazynpcqrqwvfm.supabase.co`
-   - `SUPABASE_SERVICE_ROLE_KEY`: Service role secret (`sb_secret_...` or JWT)
-   - `SUPABASE_DB_URL`: e.g. `postgresql://postgres.txnsjmgazynpcqrqwvfm:[YOUR-PASSWORD]@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres`
-   - `DATABASE_URL`: Standardized to match `SUPABASE_DB_URL`.
-
----
-
-## 3. Running with Docker Compose (Production Topology)
-
-To start the streamlined 3-service stack (`backend`, `etl-worker`, `frontend`):
-
-```bash
-docker compose up --build -d
-```
-
-### Checking Service Status
-```bash
-docker compose ps
-```
-
-### Accessing Platform Endpoints
-- **Frontend Dashboard:** [http://localhost:5173](http://localhost:5173)
-- **FastAPI Backend Swagger Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **FastAPI Health Endpoint:** [http://localhost:8000/api/health](http://localhost:8000/api/health)
-
----
-
-## 4. Running Services Locally for Development
-
-### A. Backend Setup
-1. Create and activate a Python virtual environment:
-   ```bash
-   python -m venv .venv
-   # Windows PowerShell:
-   .\.venv\Scripts\Activate.ps1
-   # macOS / Linux:
-   source .venv/bin/activate
+   Verify MySQL credentials:
+   ```env
+   MYSQL_USER=root
+   MYSQL_PASSWORD=your_password
+   MYSQL_HOST=127.0.0.1
+   MYSQL_PORT=3306
+   MYSQL_DATABASE=etl_platform
    ```
 
-2. Install dependencies:
-   ```bash
+3. Activate Python virtual environment and install dependencies:
+   ```powershell
+   # Windows PowerShell
+   .\.venv\Scripts\activate
    pip install -r backend/requirements.txt
    ```
 
-3. Run database migrations:
-   ```bash
+4. Run the FastAPI development server:
+   ```powershell
    cd backend
-   alembic upgrade head
-   cd ..
+   uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
    ```
 
-4. Start the FastAPI development server:
+---
+
+## 4. Frontend Setup (React + Vite)
+
+1. Open a new terminal and navigate to `frontend`:
    ```bash
-   uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+   cd "D:\ETL Pipeline\frontend"
    ```
 
-### B. Dedicated Python ETL Worker Setup
-Run the worker daemon in a separate terminal window:
-```bash
-python backend/worker_main.py
-```
-
-### C. Frontend Setup
-1. Navigate to the frontend directory:
-   ```bash
-   cd frontend
-   ```
-
-2. Install dependencies:
+2. Install npm dependencies (if not already installed):
    ```bash
    npm install
    ```
 
-3. Start Vite development server:
+3. Start Vite dev server:
    ```bash
    npm run dev
    ```
-   Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+4. Access the application in your browser:
+   - **Frontend UI:** `http://localhost:5173`
+   - **FastAPI OpenAPI Swagger:** `http://127.0.0.1:8000/docs`
+   - **API Health:** `http://127.0.0.1:8000/api/health`
 
 ---
 
-## 5. Running Automated Test Suites
+## 5. Running the Test Suite
 
-### Backend Unit & Integration Tests (pytest)
-```bash
+```powershell
+# Run all backend tests (unit, integration, and e2e live datasets):
 .\.venv\Scripts\pytest backend/tests -v
-```
 
-### Data Processing Unit Tests (pytest)
-```bash
-.\.venv\Scripts\pytest spark/tests -v
-```
-
-### Frontend Production Build Verification
-```bash
+# Verify production frontend build:
 cd frontend
 npm run build
 ```

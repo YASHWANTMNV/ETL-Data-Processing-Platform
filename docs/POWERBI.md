@@ -1,78 +1,110 @@
-# Microsoft Power BI Integration & Supabase Warehouse Data Model
+# Microsoft Power BI Desktop Integration Guide
 
 ## 1. Overview
-Microsoft Power BI Desktop serves as the analytical business intelligence tier for the **Universal Data Pipeline Orchestration Platform**. It connects directly to the **Supabase PostgreSQL** database and analytical warehouse to visualize ingestion metrics, data quality profiles, worker execution telemetry, and dataset-specific curated warehouse tables (`wh_ds_*`).
+Microsoft Power BI Desktop serves as the visual analytics and business intelligence tier for the **ETL Data Processing Platform**. 
+
+You can connect Power BI to:
+1. **Local MySQL Database (`etl_platform`):** Real-time queries for ingestion metrics, pipeline execution durations, data quality reports, and transformation audit trails.
+2. **Processed Data Directory (`data/processed/`):** Cleaned, standardized CSV files ready for star-schema modeling and executive dashboards.
 
 ---
 
-## 2. Power BI Connector: Native PostgreSQL Mode
+## 2. Connecting to Local MySQL 8.0
 
-### DirectQuery & Import Support
-Unlike MySQL connectors, the native **Power BI PostgreSQL Connector** natively supports both:
-1. **Import Mode:** Loads curated tables and views into Power BI's in-memory VertiPaq engine for high-speed offline visualization and scheduled refreshes.
-2. **DirectQuery Mode:** Sends real-time queries to Supabase PostgreSQL on every visual update without duplicating data storage.
+### Prerequisites
+- MySQL Connector/NET (installed with MySQL or via Power BI prompt).
 
-> [!TIP]
-> For heavy analytical dashboards, **Import mode** with scheduled refresh (e.g. hourly) provides maximum responsiveness. For real-time monitoring of active pipeline jobs, **DirectQuery mode** provides immediate reflection of worker updates.
+### Steps
+1. Open **Power BI Desktop**.
+2. Click **Get Data** &rarr; Select **MySQL database** &rarr; Click **Connect**.
+3. In the MySQL database dialog:
+   - **Server:** `127.0.0.1:3306` (or `localhost:3306`)
+   - **Database:** `etl_platform`
+   - **Data Connectivity mode:**
+     - Select **Import** for in-memory VertiPaq caching and fast dashboard rendering.
+     - Select **DirectQuery** if you want visual queries pushed directly to MySQL in real time.
+4. Enter MySQL credentials:
+   - **User name:** `root` (or configured user)
+   - **Password:** `<your_mysql_password>`
+5. In the **Navigator** pane, select the target tables:
+   - `datasets`: Catalog of datasets, format, row/column counts, and status.
+   - `pipeline_runs`: Execution start, end, duration (ms), and statuses.
+   - `pipeline_run_details`: Per-pipeline breakdown (detected, modified, removed, flagged).
+   - `data_quality_reports`: Original vs. final row counts, missing values, duplicates, outliers.
+   - `transformation_logs`: Full cell-by-cell audit trail.
+6. Click **Transform Data** (Power Query) or **Load**.
 
 ---
 
-## 3. Power BI Star Schema Data Model
+## 3. Recommended Power BI Data Model
 
-The analytical data model separates **platform execution telemetry** from **dataset-specific business records**.
+In Power BI Model View, create the following 1-to-many (`1:*`) relationships:
 
-```mermaid
-erDiagram
-    vw_powerbi_dataset_catalog ||--o{ vw_powerbi_pipeline_history : "executes"
-    vw_powerbi_dataset_catalog ||--o{ vw_powerbi_data_quality_summary : "profiled by"
-    vw_powerbi_pipeline_history ||--o{ vw_powerbi_data_quality_summary : "produces"
+```
+[datasets] (1) --------< (*) [pipeline_runs]
+                                   |
+         +-------------------------+-------------------------+
+         | (1)                                               | (1)
+         v (*)                                               v (*)
+[pipeline_run_details]                             [data_quality_reports]
+                                                             | (1)
+                                                             v (*)
+                                                   [transformation_logs]
 ```
 
-### Analytical Views in Supabase PostgreSQL
-1. `vw_powerbi_platform_kpis`: High-level summary of total datasets, cumulative runs, success/failure counts, and curated rows.
-2. `vw_powerbi_dataset_catalog`: Metadata attributes, file sizes, inferred delimiters, and warehouse target table mappings.
-3. `vw_powerbi_pipeline_history`: Pipeline run identifiers, job ID, worker ID, execution durations, timestamps, and error messages.
-4. `vw_powerbi_data_quality_summary`: Record validation breakdown (total scanned, valid records, rejected records, duplicate rows, missing values percentage).
-5. `wh_ds_<id>`: Dataset-specific curated tables containing the transformed domain records loaded by the ETL worker.
+### Useful DAX Measures
+```dax
+// Total Datasets Ingested
+TotalDatasets = COUNTROWS(datasets)
+
+// Total Completed Runs
+CompletedRuns = CALCULATE(COUNTROWS(pipeline_runs), pipeline_runs[status] = "completed")
+
+// Average Processing Duration in Seconds
+AvgDurationSec = AVERAGE(pipeline_runs[execution_duration]) / 1000
+
+// Data Retention Rate (%)
+RowRetentionRate = 
+DIVIDE(
+    SUM(data_quality_reports[final_rows]),
+    SUM(data_quality_reports[original_rows]),
+    1.0
+)
+
+// Total Missing Values Remediated
+TotalMissingRemediated = SUM(data_quality_reports[missing_values_detected])
+
+// Total Duplicates Isolated
+TotalDuplicatesIsolated = SUM(data_quality_reports[duplicates_detected])
+```
 
 ---
 
-## 4. Connection Guide for Power BI Desktop
+## 4. Ingesting Cleaned Datasets from `data/processed/`
 
-1. Open **Power BI Desktop**.
-2. Click **Get Data** -> Select **PostgreSQL database** -> Click **Connect**.
-3. Enter Connection Parameters:
-   - **Server:** `aws-0-ap-northeast-1.pooler.supabase.com:6543` (or direct Supabase host)
-   - **Database:** `postgres`
-   - **Data Connectivity Mode:** `Import` or `DirectQuery`
-4. Enter Credentials:
-   - **User name:** `postgres.txnsjmgazynpcqrqwvfm`
-   - **Password:** `<supabase_db_password>`
-   - **Encryption:** Enable SSL / Encrypted connection
-5. In the Navigator window, select the analytical views:
-   - `vw_powerbi_platform_kpis`
-   - `vw_powerbi_dataset_catalog`
-   - `vw_powerbi_pipeline_history`
-   - `vw_powerbi_data_quality_summary`
-6. Click **Load** to import data into Power BI.
+To visualize the actual cleaned business data:
+1. In Power BI Desktop, click **Get Data** &rarr; **Text/CSV** (for a single dataset) or **Folder** (for automated folder combination).
+2. Browse to:
+   ```
+   D:\ETL Pipeline\data\processed
+   ```
+3. Power BI will read the clean UTF-8 comma-separated files directly with inferred datatypes.
+4. Create relationships between your domain records and `datasets[id]` to cross-filter business analytics with ETL quality metrics.
 
 ---
 
-## 5. Dashboard Pages
+## 5. Pre-Built Dashboard Visuals
 
-### Page 1: Pipeline Orchestration & Health
-- KPI Cards: Total Datasets, Cumulative Ingested Rows, Average Pipeline Duration.
-- Donut Chart: Pipeline Runs by Status (`success`, `failed`, `running`, `queued`).
-- Historical Bar Chart: Runs over time grouped by trigger type.
-- Diagnostic Table: Failed runs showing Job ID, Worker ID, and error excerpt.
+### Dashboard Page 1: Platform Health & Execution Overview
+- **Card KPI Visuals:** Total Datasets, Total Runs, Success Rate (%), Avg Execution Duration.
+- **Bar Chart:** Processing Duration by Dataset Name.
+- **Donut Chart:** Run Status Breakdown (`completed` vs. `failed`).
+- **Table Visual:** Recent Pipeline Runs with timestamps and duration.
 
-### Page 2: Data Quality & Ingestion Profiling
-- Quality Pass Rate Gauge (`valid_records / total_records`).
-- Stacked Bar Chart: Valid vs. Rejected records per dataset.
-- Scatter Plot: Missing Value count vs. File Size.
-- Detail Matrix: Column-level null percentages and cardinality.
-
-### Page 3: Dataset Deep Dive & Inferred Schema
-- Interactive Slicer: Select dataset by name.
-- Overview Card: File size, target Supabase table (`wh_ds_*`), inferred delimiter.
-- Curated Warehouse Records: Direct view into the loaded domain table.
+### Dashboard Page 2: Data Quality & Cleansing Audit
+- **Gauge Visual:** Row Retention Percentage ($Final / Original$).
+- **Stacked Column Chart:** Missing Values, Duplicates, and Outliers detected per Dataset.
+- **Matrix Visual:** Transformation Audit Log displaying:
+  - Rows: `column_name`, `transformation_reason`
+  - Values: Count of modifications
+- **Drill-Through Table:** Row Identifier, Original Value, Corrected Value, Reason.

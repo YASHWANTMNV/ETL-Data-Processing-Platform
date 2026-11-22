@@ -2,45 +2,40 @@ import sys
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-# Ensure project root is on sys.path for spark engine imports
-project_root = str(Path(__file__).resolve().parent.parent.parent)
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
+# Ensure backend directory is in sys.path
+backend_dir = str(Path(__file__).resolve().parent.parent)
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.core.config import settings
-from app.core.logging import setup_logging, logger
-from app.api.routes import health_router, datasets_router, runs_router
+
+from app.config import settings
+from app.database import init_db, check_db_connection
+from app.routes import (
+    datasets_router,
+    pipelines_router,
+    execution_router,
+    reports_router,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
-    setup_logging()
-    logger.info(f"Starting {settings.PROJECT_NAME} in {settings.ENVIRONMENT} mode")
-    from app.core.config import validate_required_settings
-    validate_required_settings()
+    # Startup: ensure tables exist and seed pipelines
     try:
-        import threading
-        from app.services.storage_service import storage_service
-        threading.Thread(target=storage_service.ensure_buckets_exist, daemon=True).start()
+        init_db()
     except Exception as e:
-        logger.debug(f"Storage initialization note: {e}")
+        import logging
+        logging.getLogger("etl_platform").warning("Database startup initialization note: %s", e)
     yield
-    # Shutdown
-    logger.info(f"Shutting down {settings.PROJECT_NAME}")
 
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description=(
-        "Universal Data Pipeline Orchestration Platform - Generic dataset-agnostic "
-        "Docker ETL architecture powered by Supabase PostgreSQL, Supabase Storage, "
-        "and dedicated Python ETL background worker."
-    ),
-    version="0.1.0",
+    description="Simple, Reliable, Local MySQL-based ETL Data Processing Platform.",
+    version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan
@@ -55,50 +50,65 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global Exception Handler
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}", exc_info=True)
-    error_msg = str(exc)
-    if "password authentication failed" in error_msg:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": (
-                    "Supabase PostgreSQL authentication failed: Invalid database password. "
-                    "Please verify or reset your database password in the Supabase Dashboard "
-                    "(Project Settings -> Database -> Reset database password) and update your .env file."
-                )
-            }
-        )
-    if "ECIRCUITBREAKER" in error_msg:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": (
-                    "Supabase connection pooler is temporarily rate-limiting connections due to repeated login attempts. "
-                    "Please wait 2-3 minutes for the circuit breaker to cool down."
-                )
-            }
-        )
+    import logging
+    logging.getLogger("etl_platform").error("Unhandled exception: %s", exc, exc_info=True)
     return JSONResponse(
         status_code=500,
-        content={"detail": "An internal server error occurred. Check backend logs for details."}
+        content={"detail": f"Internal server error: {str(exc)}"}
     )
 
-# Include API Routers under configured prefix (e.g. /api)
-app.include_router(health_router, prefix=settings.API_V1_PREFIX)
+
+# Mount REST API Routers under /api
 app.include_router(datasets_router, prefix=settings.API_V1_PREFIX)
-app.include_router(runs_router, prefix=settings.API_V1_PREFIX)
+app.include_router(pipelines_router, prefix=settings.API_V1_PREFIX)
+app.include_router(execution_router, prefix=settings.API_V1_PREFIX)
+app.include_router(reports_router, prefix=settings.API_V1_PREFIX)
+
+
+@app.get("/api/health", tags=["Health"])
+def health_check():
+    """Health check for backend server, database connection, and local storage directories."""
+    db_connected = check_db_connection()
+    raw_ok = settings.raw_dir.exists()
+    processed_ok = settings.processed_dir.exists()
+    reports_ok = settings.reports_dir.exists()
+    quarantine_ok = settings.quarantine_dir.exists()
+
+    storage_ok = raw_ok and processed_ok and reports_ok and quarantine_ok
+    status_str = "healthy" if (db_connected and storage_ok) else "degraded"
+
+    return {
+        "status": status_str,
+        "service": settings.PROJECT_NAME,
+        "environment": settings.ENVIRONMENT,
+        "database": {
+            "connected": db_connected,
+            "engine": "MySQL / PyMySQL (with local fallback if unconfigured)"
+        },
+        "storage": {
+            "status": "ready" if storage_ok else "missing_directories",
+            "raw_dir": str(settings.raw_dir),
+            "processed_dir": str(settings.processed_dir),
+            "reports_dir": str(settings.reports_dir),
+            "quarantine_dir": str(settings.quarantine_dir),
+        }
+    }
 
 
 @app.get("/")
 def root():
     return {
         "service": settings.PROJECT_NAME,
-        "version": "0.1.0",
+        "version": "1.0.0",
         "documentation": "/docs",
-        "health_check": f"{settings.API_V1_PREFIX}/health",
-        "datasets": f"{settings.API_V1_PREFIX}/datasets",
-        "runs": f"{settings.API_V1_PREFIX}/runs"
+        "health": f"{settings.API_V1_PREFIX}/health",
+        "endpoints": {
+            "datasets": f"{settings.API_V1_PREFIX}/datasets",
+            "pipelines": f"{settings.API_V1_PREFIX}/pipelines",
+            "runs": f"{settings.API_V1_PREFIX}/runs",
+            "reports": f"{settings.API_V1_PREFIX}/reports",
+        }
     }

@@ -2,21 +2,19 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
-  UploadCloud,
   Database,
+  Sliders,
   PlayCircle,
-  ShieldCheck,
-  Settings2,
+  FileText,
   Workflow,
 } from 'lucide-react';
 
 const navItems = [
   { path: '/', label: 'Overview', icon: LayoutDashboard },
-  { path: '/upload', label: 'Upload Dataset', icon: UploadCloud },
   { path: '/datasets', label: 'Dataset Registry', icon: Database },
-  { path: '/runs', label: 'Pipeline Runs', icon: PlayCircle },
-  { path: '/quality', label: 'Data Quality', icon: ShieldCheck },
-  { path: '/integrations', label: 'Integrations', icon: Settings2 },
+  { path: '/pipelines', label: 'Pipeline Registry', icon: Sliders },
+  { path: '/processing', label: 'ETL Engine', icon: PlayCircle },
+  { path: '/reports', label: 'Quality & Audit Reports', icon: FileText },
 ];
 
 export const Sidebar: React.FC = () => {
@@ -29,10 +27,10 @@ export const Sidebar: React.FC = () => {
         </div>
         <div>
           <h1 className="text-sm font-semibold text-slate-100 tracking-tight leading-tight">
-            Data Platform
+            ETL Data Platform
           </h1>
           <p className="text-[10px] text-slate-400 font-mono tracking-wider">
-            FOUNDATION v0.1
+            FOUNDATION v1.0
           </p>
         </div>
       </div>
@@ -66,8 +64,8 @@ export const Sidebar: React.FC = () => {
           <span className="text-[11px] font-medium text-slate-300">Stack Status</span>
           <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
         </div>
-        <p className="text-[10px] text-slate-400 leading-relaxed">
-          Supabase PostgreSQL &bull; Storage &bull; ETL Worker &bull; Power BI
+        <p className="text-[10px] text-slate-400 leading-relaxed font-mono">
+          MySQL 8.0 &bull; Local Storage &bull; FastAPI &bull; Power BI
         </p>
       </div>
     </aside>

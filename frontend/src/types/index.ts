@@ -1,22 +1,17 @@
-export type DatasetStatus = 'uploaded' | 'validating' | 'processing' | 'ready' | 'completed' | 'failed';
-export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled';
-export type TaskStatus = 'pending' | 'running' | 'success' | 'failed' | 'skipped';
+export type DatasetStatus = 'uploaded' | 'processing' | 'completed' | 'failed';
+export type RunStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 export interface Dataset {
   id: string;
-  name: string;
-  description?: string | null;
+  dataset_name: string;
   original_filename: string;
-  file_size_bytes: number;
-  raw_storage_path: string;
-  processed_storage_path?: string | null;
-  rejected_storage_path?: string | null;
-  status: DatasetStatus | string;
+  raw_file_path: string;
+  processed_file_path?: string | null;
+  file_format: string; // 'csv' | 'xlsx'
   row_count?: number | null;
   column_count?: number | null;
-  target_table_name?: string | null;
-  created_at: string;
-  updated_at: string;
+  upload_timestamp: string;
+  processing_status: DatasetStatus | string;
 }
 
 export interface DatasetListResponse {
@@ -26,76 +21,45 @@ export interface DatasetListResponse {
   page_size: number;
 }
 
-export interface ColumnDefinition {
-  name: string;
-  data_type: string;
-  nullable: boolean;
-  sample_values?: any[];
-}
-
-export interface SchemaDefinition {
-  columns: ColumnDefinition[];
-  total_columns: number;
-  detected_delimiter: string;
-  detected_encoding: string;
-  has_header: boolean;
-}
-
-export interface DatasetSchemaResponse {
-  dataset_id: string;
-  version_number: number;
-  schema_definition: SchemaDefinition;
-  detected_delimiter: string;
-  detected_encoding: string;
-  has_header: boolean;
+export interface Pipeline {
+  id: string;
+  pipeline_name: string;
+  description?: string | null;
+  module_name: string;
+  enabled: boolean;
+  execution_order: number;
+  configuration?: Record<string, any> | null;
   created_at: string;
 }
 
-export interface TaskLog {
+export interface PipelineListResponse {
+  items: Pipeline[];
+  total: number;
+}
+
+export interface PipelineRunDetail {
   id: string;
   run_id: string;
-  task_name: string;
-  status: TaskStatus | string;
-  started_at?: string | null;
-  completed_at?: string | null;
-  records_processed?: number;
-  records_rejected?: number;
-  log_excerpt?: string | null;
-  created_at: string;
-}
-
-export interface PipelineJob {
-  id: string;
-  run_id: string;
-  dataset_id: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | string;
-  priority: number;
-  retry_count: number;
-  max_retries: number;
-  worker_id?: string | null;
-  payload?: Record<string, any> | null;
-  error_message?: string | null;
-  created_at: string;
-  started_at?: string | null;
-  completed_at?: string | null;
+  pipeline_id: string;
+  pipeline_name?: string | null;
+  detected_count: number;
+  modified_count: number;
+  removed_count: number;
+  flagged_count: number;
+  execution_status: string; // 'success' | 'failed' | 'skipped'
+  execution_details?: Record<string, any> | null;
 }
 
 export interface PipelineRun {
   id: string;
   dataset_id: string;
-  job_id?: string | null;
-  worker_id?: string | null;
-  airflow_dag_run_id?: string | null; // Backward compatibility
+  dataset_name?: string | null;
   status: RunStatus | string;
-  trigger_type: string;
   started_at?: string | null;
   completed_at?: string | null;
-  duration_seconds?: number | null;
+  execution_duration?: number | null;
   error_message?: string | null;
-  created_at: string;
-  updated_at: string;
-  job?: PipelineJob | null;
-  task_logs?: TaskLog[];
+  details: PipelineRunDetail[];
 }
 
 export interface PipelineRunListResponse {
@@ -108,28 +72,54 @@ export interface PipelineRunListResponse {
 export interface DataQualityReport {
   id: string;
   dataset_id: string;
-  run_id?: string | null;
-  total_records: number;
-  valid_records: number;
-  rejected_records: number;
-  duplicate_rows: number;
-  missing_values_count: number;
-  column_statistics: Record<string, any>;
-  validation_rules_applied: Record<string, any>;
+  run_id: string;
+  dataset_name?: string | null;
+  original_rows: number;
+  final_rows: number;
+  original_columns: number;
+  final_columns: number;
+  missing_values_detected: number;
+  duplicates_detected: number;
+  invalid_values_detected: number;
+  outliers_detected: number;
+  quality_summary?: Record<string, any> | null;
+  report_path?: string | null;
   created_at: string;
 }
 
-export interface ServiceStatus {
-  name: string;
-  status: 'connected' | 'unavailable' | 'not_configured' | 'degraded';
-  details?: string;
-  latency_ms?: number;
+export interface ReportListResponse {
+  items: DataQualityReport[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface TransformationLog {
+  id: string;
+  dataset_id: string;
+  run_id: string;
+  pipeline_id: string;
+  column_name: string;
+  row_identifier: string;
+  original_value?: string | null;
+  corrected_value?: string | null;
+  transformation_reason: string;
+  created_at: string;
 }
 
 export interface HealthCheckResponse {
   status: 'healthy' | 'degraded' | 'unhealthy';
-  timestamp: string;
-  version: string;
+  service: string;
   environment: string;
-  services: Record<string, ServiceStatus>;
+  database: {
+    connected: boolean;
+    engine: string;
+  };
+  storage: {
+    status: string;
+    raw_dir: string;
+    processed_dir: string;
+    reports_dir: string;
+    quarantine_dir: string;
+  };
 }
