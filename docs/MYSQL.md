@@ -154,3 +154,25 @@ Import `database/schema.sql` directly:
 mysql -u root -p etl_platform < database/schema.sql
 ```
 This automatically sets up all 7 tables and seeds the 6 foundational pipelines.
+
+
+---
+
+## 4. ETL Platform 2.0 Phase 1 Additive Tables
+
+Applied safely via `database/migrations/002_etl_platform_2_phase1.sql` (and synced in `database/schema.sql`) using `CREATE TABLE IF NOT EXISTS` so all existing tables and rows remain untouched:
+
+### 8. `dataset_profiles`
+Stores dataset-level profiling snapshots (`profile_id`, `dataset_id`, `run_id`, `profile_type`, `source_file_size`, `total_rows`, `total_columns`, `total_nulls`, `missing_percentage`, `duplicate_rows`, `empty_columns_count`, `constant_columns_count`, `sampled`, `sampling_methodology`, `profile_summary` JSON, `created_at`).
+
+### 9. `column_profiles`
+Stores per-column profiling statistics (`id`, `profile_id`, `column_name`, `inferred_type`, `null_count`, `null_percentage`, `unique_count`, `unique_percentage`, `empty_string_count`, `min_value`, `max_value`, `mean_value`, `median_value`, `std_deviation`, `q1_value`, `q3_value`, `is_constant`, `additional_stats` JSON) with unique constraint `uq_profile_column (profile_id, column_name)`.
+
+### 10. `quality_rules`
+Stores reusable global (`dataset_id = NULL`) and dataset-scoped validation rules (`rule_id`, `dataset_id`, `rule_name`, `column_name`, `rule_type`, `rule_config` JSON, `severity`, `enabled`, `created_at`, `updated_at`).
+
+### 11. `quality_assessments`
+Stores weighted quality assessment summaries (`assessment_id`, `dataset_id`, `profile_id`, `target_type`, `total_rules`, `successful_rules`, `failed_execution_rules`, `total_records_evaluated`, `overall_score`, `assessment_status`, `assessment_summary` JSON, `created_at`).
+
+### 12. `quality_rule_results`
+Stores per-rule execution outcomes (`result_id`, `rule_id`, `dataset_id`, `profile_id`, `run_id`, `assessment_id`, `target_type`, `total_evaluated`, `passed_count`, `failed_count`, `pass_percentage`, `failure_percentage`, `execution_status`, `execution_message`, `failed_samples` JSON, `execution_duration`, `executed_at`).

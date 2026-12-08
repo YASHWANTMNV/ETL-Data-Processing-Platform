@@ -25,3 +25,7 @@ class Dataset(Base):
     quality_reports: Mapped[List["DataQualityReport"]] = relationship("DataQualityReport", back_populates="dataset", cascade="all, delete-orphan")
     transformation_logs: Mapped[List["TransformationLog"]] = relationship("TransformationLog", back_populates="dataset", cascade="all, delete-orphan")
     quarantined_records: Mapped[List["QuarantinedRecord"]] = relationship("QuarantinedRecord", back_populates="dataset", cascade="all, delete-orphan")
+    profiles: Mapped[List["DatasetProfile"]] = relationship("DatasetProfile", back_populates="dataset", cascade="all, delete-orphan")
+    quality_rules: Mapped[List["QualityRule"]] = relationship("QualityRule", back_populates="dataset", cascade="all, delete-orphan")
+    quality_rule_results: Mapped[List["QualityRuleResult"]] = relationship("QualityRuleResult", back_populates="dataset", cascade="all, delete-orphan")
+    quality_assessments: Mapped[List["QualityAssessment"]] = relationship("QualityAssessment", back_populates="dataset", cascade="all, delete-orphan")

@@ -37,10 +37,10 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="w-full overflow-x-auto border border-slate-800 rounded-xl bg-slate-900/60 shadow-sm">
+    <div className="w-full overflow-x-auto border border-[#AEB693] rounded-xl bg-[#F3F4E4] shadow-sm">
       <table className="w-full text-left border-collapse text-xs">
         <thead>
-          <tr className="border-b border-slate-800 bg-slate-900/90 text-slate-400 font-medium">
+          <tr className="border-b border-[#AEB693] bg-[#D5DAB8] text-[#1D241C] font-semibold">
             {columns.map((col, idx) => (
               <th
                 key={idx}
@@ -57,15 +57,15 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-800/80 text-slate-300">
+        <tbody className="divide-y divide-[#C4CAA8] text-[#1D241C]">
           {data.map((item) => (
             <tr
               key={keyExtractor(item)}
               onClick={() => onRowClick && onRowClick(item)}
               className={`transition-colors ${
                 onRowClick
-                  ? 'cursor-pointer hover:bg-slate-800/50 hover:text-slate-100'
-                  : 'hover:bg-slate-850/30'
+                  ? 'cursor-pointer hover:bg-[#E5E8CE] hover:text-[#121811]'
+                  : 'hover:bg-[#E5E8CE]/60'
               }`}
             >
               {columns.map((col, cIdx) => {

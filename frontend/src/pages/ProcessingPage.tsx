@@ -10,6 +10,8 @@ import {
   Activity,
   Layers,
   RefreshCw,
+  Sliders,
+  UploadCloud,
 } from 'lucide-react';
 import { Card } from '../components/common/Card';
 import { Button } from '../components/common/Button';
@@ -18,8 +20,8 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ToastContext } from '../components/layout/AppLayout';
 import { datasetService } from '../services/datasetService';
 import { pipelineService } from '../services/pipelineService';
-import { Dataset, PipelineRun } from '../types';
-import { formatDateTime } from '../utils/formatters';
+import { Dataset, Pipeline, PipelineRun } from '../types';
+import { formatDateTime, formatDuration } from '../utils/formatters';
 
 export const ProcessingPage: React.FC = () => {
   const location = useLocation();
@@ -27,6 +29,7 @@ export const ProcessingPage: React.FC = () => {
   const toastCtx = useContext(ToastContext);
 
   const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>('');
   const [selectedDataset, setSelectedDataset] = useState<Dataset | null>(null);
 
@@ -35,19 +38,36 @@ export const ProcessingPage: React.FC = () => {
   const [currentRun, setCurrentRun] = useState<PipelineRun | null>(null);
   const [recentRuns, setRecentRuns] = useState<PipelineRun[]>([]);
 
-  // 1. Initial Load of Datasets
-  const loadDatasets = async () => {
+  // 1. Initial load of datasets + registered pipelines
+  const loadCatalog = async () => {
     try {
       setIsLoadingDatasets(true);
-      const res = await datasetService.getDatasets({ page: 1, page_size: 100 });
-      setDatasets(res.items);
+      const [dsRes, pipeRes] = await Promise.all([
+        datasetService.getDatasets({ page: 1, page_size: 100 }),
+        pipelineService.getPipelines(),
+      ]);
+      setDatasets(dsRes.items);
+      setPipelines(
+        pipeRes.items
+          .filter((p) => p.enabled)
+          .sort((a, b) => a.execution_order - b.execution_order)
+      );
 
-      // Check if datasetId was passed via location.state or query param
-      const stateDatasetId = (location.state as any)?.datasetId;
-      const initialId = stateDatasetId || (res.items.length > 0 ? res.items[0].id : '');
+      const navState = (location.state as {
+        datasetId?: string;
+        selectedDatasetId?: string;
+        initialRun?: PipelineRun;
+      }) || {};
+      const stateDatasetId = navState.datasetId || navState.selectedDatasetId;
+      const initialId = stateDatasetId || (dsRes.items.length > 0 ? dsRes.items[0].id : '');
+
+      if (navState.initialRun) {
+        setCurrentRun(navState.initialRun);
+      }
+
       if (initialId) {
         setSelectedDatasetId(initialId);
-        const match = res.items.find((d) => d.id === initialId);
+        const match = dsRes.items.find((d) => d.id === initialId);
         if (match) setSelectedDataset(match);
       }
     } catch (err: any) {
@@ -58,56 +78,80 @@ export const ProcessingPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadDatasets();
+    loadCatalog();
   }, []);
 
-  // 2. When selected dataset changes, load its details and latest runs
+  // 2. When selected dataset changes, load its latest runs cleanly
   useEffect(() => {
-    if (!selectedDatasetId) return;
+    if (!selectedDatasetId) {
+      setSelectedDataset(null);
+      setRecentRuns([]);
+      return;
+    }
+
     const match = datasets.find((d) => d.id === selectedDatasetId);
     if (match) setSelectedDataset(match);
 
+    let cancelled = false;
     const loadDatasetRuns = async () => {
       try {
-        const runsRes = await pipelineService.getDatasetRuns(selectedDatasetId, { page: 1, page_size: 5 });
+        const runsRes = await pipelineService.getDatasetRuns(selectedDatasetId, {
+          page: 1,
+          page_size: 8,
+        });
+        if (cancelled) return;
         setRecentRuns(runsRes.items);
-        if (runsRes.items.length > 0 && !currentRun) {
-          // Default to most recent run
-          setCurrentRun(runsRes.items[0]);
-        }
+        setCurrentRun((prev) => {
+          if (prev && prev.dataset_id === selectedDatasetId) {
+            return prev;
+          }
+          return runsRes.items.length > 0 ? runsRes.items[0] : null;
+        });
       } catch (err) {
         console.error('Error fetching dataset runs:', err);
       }
     };
-    loadDatasetRuns();
-  }, [selectedDatasetId, datasets]);
 
-  // 3. Trigger ETL Process
+    loadDatasetRuns();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDatasetId]);
+
+  // 3. Trigger sequential ETL pipeline execution
   const handleRunPipeline = async () => {
     if (!selectedDatasetId) return;
 
     try {
       setIsProcessing(true);
-      toastCtx?.addToast('info', 'ETL Execution Started', 'Sequential data quality pipelines are processing the dataset...');
+      toastCtx?.addToast(
+        'info',
+        'ETL Execution Started',
+        'Sequential data quality pipelines are processing the dataset...'
+      );
       const run = await pipelineService.processDataset(selectedDatasetId);
       setCurrentRun(run);
 
-      // Refresh dataset details and runs
       const [updatedDs, runsRes] = await Promise.all([
         datasetService.getDatasetById(selectedDatasetId),
-        pipelineService.getDatasetRuns(selectedDatasetId, { page: 1, page_size: 5 }),
+        pipelineService.getDatasetRuns(selectedDatasetId, { page: 1, page_size: 8 }),
       ]);
       setSelectedDataset(updatedDs);
+      setDatasets((prev) => prev.map((d) => (d.id === updatedDs.id ? updatedDs : d)));
       setRecentRuns(runsRes.items);
 
       if (run.status === 'completed' || run.status === 'success') {
         toastCtx?.addToast(
           'success',
           'ETL Processing Complete',
-          `Processed in ${run.execution_duration ? Math.round(run.execution_duration) : 0}ms. Processed dataset and audit report are ready.`
+          `Processed in ${formatDuration(run.execution_duration)}. Cleaned dataset and audit report are ready.`
         );
       } else {
-        toastCtx?.addToast('error', 'Pipeline Run Failed', run.error_message || 'Processing encountered errors.');
+        toastCtx?.addToast(
+          'error',
+          'Pipeline Run Failed',
+          run.error_message || 'Processing encountered errors.'
+        );
       }
     } catch (err: any) {
       toastCtx?.addToast('error', 'Execution Error', err.message || 'Failed to process dataset.');
@@ -119,11 +163,9 @@ export const ProcessingPage: React.FC = () => {
   const handleDownloadProcessed = async () => {
     if (!selectedDataset) return;
     try {
-      await datasetService.downloadProcessedDataset(
-        selectedDataset.id,
-        `processed_${selectedDataset.original_filename}`
-      );
-      toastCtx?.addToast('success', 'Download Started', 'Downloading processed dataset.');
+      const cleanName = `cleaned_${selectedDataset.original_filename.replace(/\.[^/.]+$/, '')}.csv`;
+      await datasetService.downloadProcessed(selectedDataset.id, cleanName);
+      toastCtx?.addToast('success', 'Download Started', cleanName);
     } catch (err: any) {
       toastCtx?.addToast('error', 'Download Failed', err.message);
     }
@@ -132,58 +174,68 @@ export const ProcessingPage: React.FC = () => {
   const handleDownloadRaw = async () => {
     if (!selectedDataset) return;
     try {
-      await datasetService.downloadRawDataset(selectedDataset.id, selectedDataset.original_filename);
-      toastCtx?.addToast('success', 'Download Started', 'Downloading original raw dataset.');
+      await datasetService.downloadRaw(selectedDataset.id, selectedDataset.original_filename);
+      toastCtx?.addToast('info', 'Download Started', selectedDataset.original_filename);
     } catch (err: any) {
       toastCtx?.addToast('error', 'Download Failed', err.message);
     }
   };
 
   if (isLoadingDatasets) {
-    return <LoadingSpinner message="Loading dataset catalog..." />;
+    return <LoadingSpinner message="Loading ETL engine & dataset catalog..." />;
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-in fade-in duration-200">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-[#AEB693]">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-            <PlayCircle className="w-5 h-5 text-indigo-400" />
-            ETL Pipeline Execution Engine
+          <h1 className="text-xl font-bold tracking-tight text-[#1D241C] flex items-center gap-2">
+            <PlayCircle className="w-5 h-5 text-[#789575]" />
+            ETL Engine
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Execute registered cleaning, deduplication, and validation pipelines sequentially.
+          <p className="text-xs text-[#475745] mt-1">
+            Execute registered cleaning, deduplication, standardization, and validation pipelines sequentially.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          icon={<RefreshCw className="w-3.5 h-3.5" />}
-          onClick={loadDatasets}
-        >
-          Refresh Catalog
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<Sliders className="w-3.5 h-3.5" />}
+            onClick={() => navigate('/pipelines')}
+          >
+            Configure Pipelines ({pipelines.length})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            onClick={loadCatalog}
+          >
+            Refresh Catalog
+          </Button>
+        </div>
       </div>
 
       {/* Dataset Selection & Execution Controls */}
-      <Card className="p-5 border-slate-800 bg-slate-900/60">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+      <Card padding="md" className="border-[#AEB693] bg-[#F3F4E4]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-2">
-            <label className="text-xs font-semibold text-slate-300 flex items-center gap-2">
-              <Database className="w-4 h-4 text-indigo-400" />
+            <label className="text-xs font-semibold text-[#1D241C] flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#789575]" />
               Target Dataset
             </label>
             <select
               value={selectedDatasetId}
               onChange={(e) => {
-                setSelectedDatasetId(e.target.value);
                 setCurrentRun(null);
+                setSelectedDatasetId(e.target.value);
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3 py-2 bg-[#E5E8CE] border border-[#AEB693] rounded-lg text-sm text-[#1D241C] focus:outline-none focus:ring-2 focus:ring-[#789575]"
             >
               {datasets.length === 0 ? (
-                <option value="">No datasets available. Please upload one first.</option>
+                <option value="">No datasets available. Upload one first.</option>
               ) : (
                 datasets.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -194,7 +246,7 @@ export const ProcessingPage: React.FC = () => {
             </select>
             {recentRuns.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                <span className="text-slate-500 font-mono">Runs:</span>
+                <span className="text-[#475745] font-mono">Runs:</span>
                 {recentRuns.map((r) => (
                   <button
                     key={r.id}
@@ -202,8 +254,8 @@ export const ProcessingPage: React.FC = () => {
                     onClick={() => setCurrentRun(r)}
                     className={`px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors ${
                       currentRun?.id === r.id
-                        ? 'bg-indigo-900/60 text-indigo-300 border-indigo-700'
-                        : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+                        ? 'bg-[#789575] text-white border-[#5E7A5B]'
+                        : 'bg-[#E5E8CE] text-[#1D241C] border-[#AEB693] hover:bg-[#D5DAB8]'
                     }`}
                   >
                     #{r.id.substring(0, 6)} ({r.status})
@@ -213,28 +265,33 @@ export const ProcessingPage: React.FC = () => {
             )}
           </div>
 
-          {selectedDataset && (
-            <div className="lg:col-span-4 grid grid-cols-2 gap-3 text-xs">
-              <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800">
-                <span className="text-slate-400 block text-[10px] uppercase font-mono">Dimensions</span>
-                <span className="font-semibold text-slate-200">
-                  {selectedDataset.row_count ? selectedDataset.row_count.toLocaleString() : '\u2014'} rows &times; {selectedDataset.column_count || '\u2014'} cols
+          {selectedDataset ? (
+            <div className="lg:col-span-4 grid grid-cols-2 gap-3 text-xs pt-5">
+              <div className="p-2.5 rounded-lg bg-[#E5E8CE] border border-[#AEB693]">
+                <span className="text-[#475745] block text-[10px] uppercase font-mono">Dimensions</span>
+                <span className="font-semibold text-[#1D241C]">
+                  {selectedDataset.row_count !== null && selectedDataset.row_count !== undefined
+                    ? selectedDataset.row_count.toLocaleString()
+                    : '\u2014'}{' '}
+                  rows &times; {selectedDataset.column_count ?? '\u2014'} cols
                 </span>
               </div>
-              <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800">
-                <span className="text-slate-400 block text-[10px] uppercase font-mono">Status</span>
+              <div className="p-2.5 rounded-lg bg-[#E5E8CE] border border-[#AEB693]">
+                <span className="text-[#475745] block text-[10px] uppercase font-mono">Status</span>
                 <div className="mt-0.5">
                   <Badge status={selectedDataset.processing_status} size="sm" />
                 </div>
               </div>
             </div>
+          ) : (
+            <div className="lg:col-span-4" />
           )}
 
-          <div className="lg:col-span-3 flex justify-end">
+          <div className="lg:col-span-3 flex justify-end pt-5">
             <Button
               variant="primary"
               size="md"
-              className="w-full lg:w-auto shadow-lg shadow-indigo-600/20"
+              className="w-full lg:w-auto"
               isLoading={isProcessing}
               disabled={!selectedDatasetId || isProcessing}
               icon={<PlayCircle className="w-4 h-4" />}
@@ -250,19 +307,19 @@ export const ProcessingPage: React.FC = () => {
       {currentRun ? (
         <div className="space-y-6">
           {/* Run Summary Banner */}
-          <Card className="p-5 border-slate-800 bg-slate-900/40">
+          <Card padding="md" className="border-[#AEB693] bg-[#F3F4E4]">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold text-slate-100">
+                  <span className="text-sm font-semibold text-[#1D241C]">
                     Run #{currentRun.id.substring(0, 8)}
                   </span>
                   <Badge status={currentRun.status} size="sm" />
                 </div>
-                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 mt-2">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-[#475745] mt-2">
                   <span className="flex items-center gap-1 font-mono">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
-                    Duration: {currentRun.execution_duration ? `${Math.round(currentRun.execution_duration)}ms` : '\u2014'}
+                    <Clock className="w-3.5 h-3.5 text-[#789575]" />
+                    Duration: {formatDuration(currentRun.execution_duration)}
                   </span>
                   <span>Started: {formatDateTime(currentRun.started_at)}</span>
                   {currentRun.completed_at && (
@@ -276,7 +333,7 @@ export const ProcessingPage: React.FC = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  icon={<FileText className="w-3.5 h-3.5 text-indigo-400" />}
+                  icon={<FileText className="w-3.5 h-3.5 text-[#547054]" />}
                   onClick={() =>
                     navigate('/reports', {
                       state: { runId: currentRun.id, datasetId: selectedDataset?.id },
@@ -290,7 +347,7 @@ export const ProcessingPage: React.FC = () => {
                   <Button
                     variant="secondary"
                     size="sm"
-                    icon={<Download className="w-3.5 h-3.5 text-emerald-400" />}
+                    icon={<Download className="w-3.5 h-3.5" />}
                     onClick={handleDownloadProcessed}
                   >
                     Download Cleaned
@@ -300,7 +357,7 @@ export const ProcessingPage: React.FC = () => {
                 <Button
                   variant="ghost"
                   size="sm"
-                  icon={<Download className="w-3.5 h-3.5 text-slate-400" />}
+                  icon={<Download className="w-3.5 h-3.5 text-[#547054]" />}
                   onClick={handleDownloadRaw}
                 >
                   Raw File
@@ -309,8 +366,8 @@ export const ProcessingPage: React.FC = () => {
             </div>
 
             {currentRun.error_message && (
-              <div className="mt-4 p-3 rounded-lg bg-rose-950/40 border border-rose-800/80 text-rose-300 text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+              <div className="mt-4 p-3 rounded-lg bg-[#EDD0CB] border border-[#C9857D] text-[#7A2922] text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-[#A8382F] flex-shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold block">Execution Error:</span>
                   <span>{currentRun.error_message}</span>
@@ -321,8 +378,8 @@ export const ProcessingPage: React.FC = () => {
 
           {/* Sequential Pipelines Breakdown */}
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-indigo-400" />
+            <h3 className="text-sm font-semibold text-[#1D241C] flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[#789575]" />
               Pipeline Execution Breakdown
             </h3>
 
@@ -331,12 +388,13 @@ export const ProcessingPage: React.FC = () => {
                 {currentRun.details.map((detail, idx) => (
                   <Card
                     key={detail.id || idx}
-                    className="p-4 border-slate-800/80 bg-slate-900/50 flex flex-col justify-between"
+                    padding="sm"
+                    className="border-[#AEB693] bg-[#F3F4E4] flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                          <span className="w-5 h-5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 flex items-center justify-center text-[10px] font-mono">
+                        <span className="text-xs font-semibold text-[#1D241C] flex items-center gap-1.5">
+                          <span className="w-5 h-5 rounded-full bg-[#789575] text-white border border-[#5E7A5B] flex items-center justify-center text-[10px] font-mono">
                             {idx + 1}
                           </span>
                           {detail.pipeline_name || detail.pipeline_id}
@@ -344,44 +402,54 @@ export const ProcessingPage: React.FC = () => {
                         <Badge status={detail.execution_status} size="sm" />
                       </div>
 
-                      {/* Metric Counters */}
                       <div className="grid grid-cols-2 gap-2 my-3 text-xs">
-                        <div className="p-2 rounded bg-slate-950/60 border border-slate-800">
-                          <span className="text-[10px] text-slate-400 uppercase font-mono block">Detected</span>
-                          <span className="font-semibold text-amber-400 font-mono">
+                        <div className="p-2 rounded bg-[#E5E8CE] border border-[#AEB693]">
+                          <span className="text-[10px] text-[#475745] uppercase font-mono block">
+                            Detected
+                          </span>
+                          <span className="font-bold text-[#664A15] font-mono">
                             {detail.detected_count.toLocaleString()}
                           </span>
                         </div>
-                        <div className="p-2 rounded bg-slate-950/60 border border-slate-800">
-                          <span className="text-[10px] text-slate-400 uppercase font-mono block">Modified</span>
-                          <span className="font-semibold text-indigo-400 font-mono">
+                        <div className="p-2 rounded bg-[#E5E8CE] border border-[#AEB693]">
+                          <span className="text-[10px] text-[#475745] uppercase font-mono block">
+                            Modified
+                          </span>
+                          <span className="font-bold text-[#547054] font-mono">
                             {detail.modified_count.toLocaleString()}
                           </span>
                         </div>
-                        <div className="p-2 rounded bg-slate-950/60 border border-slate-800">
-                          <span className="text-[10px] text-slate-400 uppercase font-mono block">Removed</span>
-                          <span className="font-semibold text-rose-400 font-mono">
+                        <div className="p-2 rounded bg-[#E5E8CE] border border-[#AEB693]">
+                          <span className="text-[10px] text-[#475745] uppercase font-mono block">
+                            Removed
+                          </span>
+                          <span className="font-bold text-[#7A2922] font-mono">
                             {detail.removed_count.toLocaleString()}
                           </span>
                         </div>
-                        <div className="p-2 rounded bg-slate-950/60 border border-slate-800">
-                          <span className="text-[10px] text-slate-400 uppercase font-mono block">Flagged</span>
-                          <span className="font-semibold text-cyan-400 font-mono">
+                        <div className="p-2 rounded bg-[#E5E8CE] border border-[#AEB693]">
+                          <span className="text-[10px] text-[#475745] uppercase font-mono block">
+                            Flagged
+                          </span>
+                          <span className="font-bold text-[#1E473E] font-mono">
                             {detail.flagged_count.toLocaleString()}
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Execution Details Snippet */}
                     {detail.execution_details && (
-                      <div className="mt-2 pt-2 border-t border-slate-800/60 text-[10px] font-mono text-slate-400">
+                      <div className="mt-2 pt-2 border-t border-[#AEB693] text-[10px] font-mono text-[#475745]">
                         {detail.execution_details.summary ? (
-                          <p className="line-clamp-2">{JSON.stringify(detail.execution_details.summary)}</p>
+                          <p className="line-clamp-2">
+                            {JSON.stringify(detail.execution_details.summary)}
+                          </p>
                         ) : detail.execution_details.reason ? (
                           <p>{detail.execution_details.reason}</p>
                         ) : (
-                          <p className="truncate">Pipeline execution completed successfully.</p>
+                          <p className="truncate">
+                            Pipeline execution completed successfully.
+                          </p>
                         )}
                       </div>
                     )}
@@ -389,19 +457,57 @@ export const ProcessingPage: React.FC = () => {
                 ))}
               </div>
             ) : (
-              <Card className="p-6 text-center text-slate-400 text-xs border-slate-800">
+              <Card padding="md" className="text-center text-[#475745] text-xs border-[#AEB693]">
                 No pipeline details recorded for this run.
               </Card>
             )}
           </div>
         </div>
       ) : (
-        <Card className="p-12 text-center border-slate-800 bg-slate-900/30">
-          <Activity className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-sm font-semibold text-slate-200">No Pipeline Run Selected</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto mt-1 mb-4">
-            Select a target dataset above and click <span className="text-indigo-400 font-semibold">&ldquo;Run ETL Pipeline&rdquo;</span> to execute all registered quality pipelines.
-          </p>
+        <Card padding="lg" className="text-center border-[#AEB693] bg-[#DCE0C2]/60 space-y-4">
+          <Activity className="w-10 h-10 text-[#789575] mx-auto" />
+          <div>
+            <h3 className="text-sm font-semibold text-[#1D241C]">
+              {datasets.length === 0
+                ? 'No Datasets Available'
+                : 'Ready to Execute ETL Pipeline'}
+            </h3>
+            <p className="text-xs text-[#475745] max-w-lg mx-auto mt-1">
+              {datasets.length === 0 ? (
+                'Upload a CSV or Excel dataset first to run the sequential ETL engine.'
+              ) : (
+                <>
+                  Select a target dataset above and click{' '}
+                  <span className="text-[#547054] font-semibold">&ldquo;Run ETL Pipeline&rdquo;</span>{' '}
+                  to execute the {pipelines.length} enabled pipeline stages below:
+                </>
+              )}
+            </p>
+          </div>
+
+          {datasets.length === 0 ? (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<UploadCloud className="w-3.5 h-3.5" />}
+              onClick={() => navigate('/upload')}
+            >
+              Go to Upload Dataset
+            </Button>
+          ) : (
+            pipelines.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {pipelines.map((p) => (
+                  <span
+                    key={p.id}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-[#F3F4E4] border border-[#AEB693] text-[#1D241C]"
+                  >
+                    #{p.execution_order} {p.pipeline_name}
+                  </span>
+                ))}
+              </div>
+            )
+          )}
         </Card>
       )}
     </div>

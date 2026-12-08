@@ -18,6 +18,9 @@ from app.routes import (
     pipelines_router,
     execution_router,
     reports_router,
+    profiling_router,
+    quality_rules_router,
+    quality_insights_router,
 )
 
 
@@ -68,6 +71,9 @@ app.include_router(datasets_router, prefix=settings.API_V1_PREFIX)
 app.include_router(pipelines_router, prefix=settings.API_V1_PREFIX)
 app.include_router(execution_router, prefix=settings.API_V1_PREFIX)
 app.include_router(reports_router, prefix=settings.API_V1_PREFIX)
+app.include_router(profiling_router, prefix=settings.API_V1_PREFIX)
+app.include_router(quality_rules_router, prefix=settings.API_V1_PREFIX)
+app.include_router(quality_insights_router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/api/health", tags=["Health"])

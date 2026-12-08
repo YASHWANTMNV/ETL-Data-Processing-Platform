@@ -1,4 +1,4 @@
-﻿export function formatBytes(bytes: number, decimals: number = 2): string {
+export function formatBytes(bytes: number, decimals: number = 2): string {
   if (!bytes || bytes === 0) return '0 B';
   const k = 1024;
   const dm = decimals < 0 ? 0 : decimals;
@@ -46,47 +46,47 @@ export function getStatusTheme(status?: string): {
     case 'healthy':
     case 'connected':
       return {
-        bg: 'bg-emerald-950/60',
-        text: 'text-emerald-400',
-        border: 'border-emerald-800/60',
-        dot: 'bg-emerald-400',
+        bg: 'bg-[#789575]/20',
+        text: 'text-[#283B26]',
+        border: 'border-[#789575]',
+        dot: 'bg-[#547054]',
       };
     case 'running':
     case 'processing':
     case 'validating':
       return {
-        bg: 'bg-cyan-950/60',
-        text: 'text-cyan-400',
-        border: 'border-cyan-800/60',
-        dot: 'bg-cyan-400 animate-pulse',
+        bg: 'bg-[#C9DCD6]',
+        text: 'text-[#1E473E]',
+        border: 'border-[#5E9180]',
+        dot: 'bg-[#2C6B5C] animate-pulse',
       };
     case 'queued':
     case 'pending':
     case 'uploaded':
       return {
-        bg: 'bg-indigo-950/60',
-        text: 'text-indigo-400',
-        border: 'border-indigo-800/60',
-        dot: 'bg-indigo-400',
+        bg: 'bg-[#E5E8CE]',
+        text: 'text-[#314431]',
+        border: 'border-[#789575]/70',
+        dot: 'bg-[#789575]',
       };
     case 'failed':
     case 'unhealthy':
     case 'unavailable':
       return {
-        bg: 'bg-rose-950/60',
-        text: 'text-rose-400',
-        border: 'border-rose-800/60',
-        dot: 'bg-rose-400',
+        bg: 'bg-[#EDD0CB]',
+        text: 'text-[#7A2922]',
+        border: 'border-[#C9857D]',
+        dot: 'bg-[#A8382F]',
       };
     case 'degraded':
     case 'not_configured':
     case 'cancelled':
     default:
       return {
-        bg: 'bg-amber-950/60',
-        text: 'text-amber-400',
-        border: 'border-amber-800/60',
-        dot: 'bg-amber-400',
+        bg: 'bg-[#EDE2BF]',
+        text: 'text-[#664A15]',
+        border: 'border-[#C4AC6E]',
+        dot: 'bg-[#9E7823]',
       };
   }
 }

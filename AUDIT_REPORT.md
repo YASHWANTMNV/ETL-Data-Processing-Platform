@@ -1,161 +1,157 @@
-# Universal Data Pipeline Orchestration — Final Architectural & Security Audit Report
+# ETL Data Processing Platform — Architectural, Functional & Verification Audit Report
 
-**Date:** November 8, 2026  
-**Status:** All 12 Audit Directives Inspected, Resolved, and Verified with Actual Executions  
-**Architecture:** React + Vite + TypeScript (Frontend) | FastAPI (Backend) | Supabase PostgreSQL & Storage | Python ETL Worker (6-Stage Pipeline) | Power BI Desktop  
+**Date:** December 8, 2026  
+**Git Branch:** `refactor-mysql-platform`  
+**Status:** Foundational Local ETL Platform Rebuilt, Integrated with Live MySQL 8.0, and Verified  
+**Architecture:** React 18 + Vite + TypeScript + Tailwind CSS (Frontend) | Python 3.11 + FastAPI + Uvicorn (Backend) | Pandas + NumPy + OpenPyXL (ETL Engine) | MySQL 8.0 + SQLAlchemy 2.0 + PyMySQL (Database) | Local Separated Storage | Microsoft Power BI Desktop
 
 ---
 
 ## 1. Executive Summary
 
-This comprehensive audit confirms the complete architectural migration and stabilization of the **Universal Data Pipeline Orchestration Platform**. Apache Airflow and MySQL have been completely decommissioned and excised from the codebase. The platform now operates on a modern, decoupled, resource-efficient architecture:
+This audit report documents the complete refactoring and build state of the **ETL Data Processing Platform** as of **December 8, 2026**. The project has been audited and streamlined from an over-engineered cloud topology into a simple, reliable, local-first ETL platform without cloud infrastructure or Docker overhead during development.
 
-- **Frontend:** React 18, Vite, TypeScript, TailwindCSS.
-- **Backend API:** Python FastAPI with Alembic migrations.
-- **Database & Warehouse:** Supabase Managed PostgreSQL (single application database; SQLite removed as default/fallback).
-- **Object Storage:** Supabase Cloud Storage across 3 private buckets (`raw-datasets`, `processed-datasets`, `rejected-datasets`).
-- **ETL Processing:** Dedicated Python ETL Worker polling a PostgreSQL-backed job queue (`pipeline_jobs`) utilizing `SELECT ... FOR UPDATE SKIP LOCKED` for atomic, race-condition-free task claiming across distributed workers.
-- **6-Stage Generic ETL Pipeline:**
-  1. `ingest_raw_data`: Downloads from Supabase Cloud Storage (with staged local fallback).
-  2. `detect_schema`: Sanitizes SQL column identifiers and heuristic primitive type detection.
-  3. `profile_quality`: Validates rows, computes null statistics, deduplication metrics, and generates a structured `DataQualityReport`.
-  4. `transform_clean`: Trims strings, standardizes casing, coerces empty values to SQL NULLs.
-  5. `separate_datasets`: Partitions curated records to `processed-datasets` and invalid records to `rejected-datasets`.
-  6. `load_supabase_warehouse`: Creates dynamic DDL tables (`wh_ds_*`) and batch-inserts validated records.
+### Core Platform Capabilities Delivered
+1. **CSV & Excel Ingestion (`UploadPage` + `/api/datasets/upload`)**: Validates extensions (`.csv`, `.xlsx`) and size limits (`<= 100MB`), profiles row/column counts via Pandas & OpenPyXL, generates unique dataset IDs, stores immutable raw copies in `data/raw/`, and registers metadata in MySQL.
+2. **Centralized MySQL Pipeline Registry (`PipelinesPage` + `/api/pipelines`)**: Stores and exposes 6 sequential ETL pipelines with `enabled`/`disabled` toggles and live-editable JSON runtime configurations.
+3. **Sequential ETL Processing Engine (`ProcessingPage` + `ETLEngine`)**: Executes enabled pipelines sequentially (`EXTRACT -> PROFILE -> TRANSFORM -> VALIDATE -> LOAD -> REPORT`) while preserving original raw data regardless of processing failures.
+4. **Cell-Level Transformation Audit Logging (`transformation_logs`)**: Captures every modification (`dataset_id`, `run_id`, `pipeline_id`, `column_name`, `row_identifier`, `original_value`, `corrected_value`, `transformation_reason`, `created_at`) in MySQL and exports downloadable CSV logs.
+5. **Quarantine & Safe Output Separation (`data/`)**: Maintains strict separation between `data/raw/`, `data/processed/`, `data/reports/`, and `data/quarantine/`.
+6. **Data Quality Reporting & Power BI Readiness (`ReportsPage` + `/api/reports`)**: Generates dataset-wise JSON quality reports and CSV audit logs, with direct Power BI Desktop connectivity to local MySQL 8.0 and cleaned CSV outputs.
 
 ---
 
-## 2. Audit Findings Across the 12 Directives
+## 2. Obsolete Infrastructure Removal Audit
 
-### Directive 1 & 2: Database Configuration & Pure PostgreSQL Standardization
-- **Finding:** Previously, the platform retained a fallback to SQLite in both `config.py` and `session.py`.
-- **Resolution:** Updated `backend/app/core/config.py` and `backend/app/db/session.py` to make Supabase PostgreSQL the single application database:
-  1. `DATABASE_URL` standardizes to `SUPABASE_DB_URL` pointing to the Supabase connection pooler (`aws-0-ap-northeast-1.pooler.supabase.com:6543`).
-  2. Automatic PostgreSQL driver normalization (`postgresql+psycopg2://`) ensures seamless pairing with the installed `psycopg2-binary` driver in SQLAlchemy 2.0.
-  3. Added `validate_required_settings()` on startup to diagnose unconfigured credentials immediately.
-  4. Created `backend/scripts/migrate_sqlite_to_postgres.py` to safely migrate existing records from SQLite to Supabase PostgreSQL without data loss.
+All unnecessary cloud and distributed infrastructure has been safely excised from the active runtime and dependencies:
 
-### Directive 3: FastAPI Backend & ETL Worker Database Parity
-- **Finding:** Verified that both FastAPI route dependencies (`get_db`) and background workers (`ETLWorker`) import `SessionLocal` from the unified `backend/app/db/session.py`.
-- **Resolution:** Both processes connect to the identical database engine and share connection pooling (`DATABASE_POOL_SIZE=10`, `DATABASE_MAX_OVERFLOW=5`, `pool_recycle=1800`).
-
-### Directive 4: Supabase Storage Buckets & Permissions
-- **Finding:** All 3 required buckets (`raw-datasets`, `processed-datasets`, `rejected-datasets`) exist and were verified live against Supabase via HTTP/2 returning `200 OK`.
-- **Resolution:** Added `storage_service.ensure_buckets_exist()` to the FastAPI startup lifespan to guarantee bucket presence and privacy automatically.
-
-### Directive 5: Zero Secrets Exposed to Frontend
-- **Finding:** Scanned all frontend source code (`frontend/src/**/*`).
-- **Resolution:** Zero occurrences of database credentials, service role keys, or connection secrets exist in the frontend. Only client-safe environment variables prefixed with `VITE_` are used.
-
-### Directive 6: Security Audit of `.env`, `.env.example`, and `.gitignore`
-- **Finding:** Git status confirmed `.env` is strictly ignored. The `.worker_heartbeat` runtime file was previously untracked.
-- **Resolution:** Updated `.gitignore` to add `.worker_heartbeat` and `staging/`, and removed obsolete Airflow/MySQL ignore paths. Updated `.env.example` to document clean placeholders.
-
-### Directive 7: Docker Compose 3-Service Architecture
-- **Finding:** The Docker Compose configuration was updated to 3 services (`backend`, `etl-worker`, `frontend`). However, the `spark/` directory at the project root was inaccessible from `backend/Dockerfile` due to build context isolation.
-- **Resolution:** Configured root build context (`context: .`, `dockerfile: backend/Dockerfile`) in `docker-compose.yml` and added `COPY spark /app/spark` with `ENV PYTHONPATH=/app`. Validated with `docker-compose config` (Exit 0).
-
-### Directive 8: Worker Job Persistence & Atomic Claiming
-- **Finding:** Verified `pipeline_jobs` table and Alembic revision `002_add_pipeline_jobs.py`.
-- **Resolution:** Jobs are persisted in PostgreSQL. Concurrency is handled via `SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL, ensuring zero in-memory message loss upon worker crashes or restarts.
-
-### Directive 9: Complete Elimination of Airflow and MySQL
-- **Finding:** Scanned `backend/`, `spark/`, `frontend/src/`, and `docs/`.
-- **Resolution:** Excised all Airflow DAGs, Airflow HTTP triggers, MySQL drivers (`pymysql`, `cryptography`), and MySQL DDL. Updated `docs/API.md`, `docs/PYSPARK.md`, and `docs/SETUP.md`.
-
-### Directive 10: API Endpoints, Migrations, and Diagnostics
-- **Finding:** Fixed `GET /api/health` to monitor `fastapi`, `supabase_postgres`, `supabase_storage`, and `etl_worker`. Added `POST /api/runs/{run_id}/retry` endpoint. Applied Alembic migrations cleanly.
-- **Resolution:** All routes validated and passing.
-
-### Directive 11: Power BI Connection Documentation
-- **Finding:** Verified `docs/POWERBI.md` and `docs/powerbi/warehouse_views.sql`.
-- **Resolution:** Power BI connects natively to Supabase PostgreSQL using both Import and DirectQuery modes, querying views `vw_powerbi_platform_kpis`, `vw_powerbi_dataset_catalog`, `vw_powerbi_pipeline_history`, `vw_powerbi_data_quality_summary`, and dynamic warehouse tables `wh_ds_*`.
-
-### Directive 12: Codebase Hygiene & Dependencies
-- **Finding:** Removed unused dependencies and cleaned up test files.
-- **Resolution:** Modern, clean dependencies in `backend/requirements.txt` and `spark/requirements.txt`.
-
----
-
-## 3. Actual Test Execution Results
-
-All tests were physically executed in the workspace and passed without failure:
-
-| Test Suite | Commands Executed | Result | Details |
-| :--- | :--- | :--- | :--- |
-| **Backend Unit Tests** | `pytest backend/tests -v` | **18 / 18 Passed** (0.34s) | Config precedence, routes, models, health, and storage tests. |
-| **PySpark / Transformation Tests** | `pytest spark/tests -v` | **6 / 6 Passed** (0.06s) | Schema inference, sanitization, validator, cleaner, metrics. |
-| **Frontend Smoke & Unit Tests** | `npm test -- --run` | **1 / 1 Passed** (151ms) | App navigation, UI layout, and mock service verification. |
-| **Frontend TypeScript & Production Build** | `tsc && vite build` | **Exit Code 0** (10.39s) | 1,576 modules transformed cleanly; bundle generated in `dist/`. |
-| **Docker Compose Configuration** | `docker-compose config` | **Exit Code 0** | 3 services (`backend`, `etl-worker`, `frontend`) validated. |
-| **Live API Server Diagnostics** | `uvicorn app.main:app` + HTTP probe | **HTTP 200 OK** | Verified `/api/health`, `/api/datasets`, `/api/runs`. All 3 Supabase buckets connected via HTTP/2 200 OK. |
-| **End-to-End Pipeline Workflow** | Dataset Upload -> Job Queue -> Worker -> Warehouse Load | **Success** | Ingested 5 records, detected schema, profiled quality, cleaned records, loaded into table `wh_ds_ebc56fd7315643f699ec` (5 rows). |
-
----
-
-## 4. File-by-File Change Report
-
-| File Path | Nature of Change | Summary of Modifications |
+| Removed Technology | Action Taken | Replacement in Foundational Build |
 | :--- | :--- | :--- |
-| `backend/app/core/config.py` | Security & Config | Implemented strict priority: `SUPABASE_DB_URL` overrides SQLite when configured; directory-agnostic absolute SQLite path fallback. |
-| `backend/app/db/models/dataset.py` | Refactor | Updated docstring to reference Supabase PostgreSQL warehouse. |
-| `backend/app/services/storage_service.py` | Feature & Resilience | Added `ensure_buckets_exist()` to check and create private buckets on Supabase. |
-| `backend/app/main.py` | Lifecycle Hook | Invokes `storage_service.ensure_buckets_exist()` during application startup lifespan. |
-| `backend/Dockerfile` | Container Architecture | Copies `backend` and `spark` modules; sets `PYTHONPATH=/app` so both modules import cleanly in Docker. |
-| `docker-compose.yml` | Container Architecture | Configured root build context (`context: .`, `dockerfile: backend/Dockerfile`) for `backend` and `etl-worker`. |
-| `.gitignore` | Security & Cleanliness | Added `.worker_heartbeat` and `staging/`; purged obsolete Airflow and MySQL entries. |
-| `docs/API.md` | Documentation | Rewritten to document FastAPI, Supabase PostgreSQL, Supabase Storage, and Python ETL Worker endpoints. |
-| `docs/PYSPARK.md` | Documentation | Updated warehouse load references from MySQL to Supabase PostgreSQL. |
-| `backend/tests/test_config.py` | Unit Testing | Added unit tests verifying database URL precedence, placeholder detection, and fallback logic. |
-| `AUDIT_REPORT.md` | Verification | Replaced legacy audit notes with this comprehensive final audit report. |
+| **Supabase PostgreSQL & Storage** | Removed Supabase client integration, cloud bucket managers, Alembic Postgres migrations, and `docs/SUPABASE_POSTGRES.md` / `docs/STORAGE.md` | Local **MySQL 8.0** (`etl_platform`) via SQLAlchemy + PyMySQL and local directories under `data/` |
+| **Apache Airflow** | Removed DAG definitions, scheduling configs, and `docs/AIRFLOW.md` | Centralized sequential **FastAPI ETL Engine** (`backend/app/services/etl_engine.py`) |
+| **Apache Spark / PySpark & Delta Lake** | Removed `spark/` package, Spark jobs, and `docs/PYSPARK.md` | In-memory **Pandas**, **NumPy**, and **OpenPyXL** pipelines (`backend/app/pipelines/`) |
+| **Background Worker Daemons** | Removed `backend/worker_main.py`, `backend/app/worker/`, and PostgreSQL `SKIP LOCKED` job queue polling | Synchronous FastAPI execution triggered on demand via `/api/datasets/{id}/process` or auto-upload option |
+| **Docker Compose & Containerfiles** | Removed `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` | Direct local execution (`uvicorn` + `vite`) |
+| **Legacy SQLite Fallback DBs** | Removed `pipeline_platform.db` and `backend/scripts/migrate_sqlite_to_postgres.py` | Standardized MySQL 8.0 DDL (`database/schema.sql`) |
+| **Legacy Documentation & SQL Views** | Removed `docs/ETL_WORKER.md` and `docs/powerbi/warehouse_views.sql` | Updated `README.md`, `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/MYSQL.md`, `docs/POWERBI.md`, `docs/SETUP.md` |
 
 ---
 
-## 5. Remaining Notes & User Action
+## 3. MySQL 8.0 Database Architecture & Live Verification
 
-1. **Supabase Database Password Configuration:**
-   - The platform is currently operating in **resilient local SQLite mode** because `SUPABASE_DB_URL` contains the `[YOUR-PASSWORD]` placeholder.
-   - To connect the live Supabase PostgreSQL database:
-     1. Open your **Supabase Dashboard** -> **Project Settings** -> **Database**.
-     2. Under **Connection pooling**, select **Transaction mode** (Port `6543`).
-     3. Copy the URI and replace `[YOUR-PASSWORD]` with your actual database password in `.env`.
-     4. Once configured, the backend and worker will automatically switch to Supabase PostgreSQL without code changes.
+Schema defined in [`database/schema.sql`](file:///D:/ETL%20Pipeline/database/schema.sql) and ORM models implemented in `backend/app/models/` (`dataset.py`, `pipeline.py`, `run.py`, `report.py`, `log.py`, `quarantine.py`).
+
+### Live MySQL Inspection (`127.0.0.1:3306 / etl_platform` on December 8, 2026)
+- **Database Reachability:** Connected (`True` via PyMySQL `mysql+pymysql://root:***@127.0.0.1:3306/etl_platform?charset=utf8mb4`).
+- **Verified Tables & Live Row Counts:**
+
+| Table | Purpose | Verified Row Count |
+| :--- | :--- | :--- |
+| `datasets` | Dataset metadata, dimensions, raw/processed file paths, status | **3** |
+| `pipeline_registry` | Registered sequential pipelines, enabled flags, JSON configs | **6** |
+| `pipeline_runs` | Execution runs per dataset, duration, status, error tracking | **3** |
+| `pipeline_run_details` | Per-pipeline stage counts (`detected`, `modified`, `removed`, `flagged`) | **18** |
+| `data_quality_reports` | Original vs. final row/column counts, quality summary, report path | **3** |
+| `transformation_logs` | Cell-level before/after audit entries and transformation reasons | **16,896** |
+| `quarantined_records` | Duplicate/invalid record JSON payloads and rejection reasons | **1,892** |
+
+- **Verified Live Processed Datasets in MySQL:**
+  - `fifa21_raw_data` (CSV, `18,978 rows x 77 cols`, status: `completed`)
+  - `Employee` (CSV, `2,764 rows x 9 cols`, status: `completed`)
+  - `Live Verification Upload` (CSV from `sample_test_dirty.csv`, `14 rows x 7 cols`, status: `completed`)
 
 ---
 
-## 6. Exact PowerShell Commands to Run the Complete Platform
+## 4. Backend Architecture & 6 Foundational ETL Pipelines
 
-### Option A: Local Development Mode (Recommended for Development)
+### REST API Endpoints (`backend/app/routes/`)
+Mounted under `/api` in [`backend/app/main.py`](file:///D:/ETL%20Pipeline/backend/app/main.py):
+- **Health:** `GET /api/health`, `GET /`
+- **Datasets (`datasets.py`):** `POST /api/datasets/upload`, `GET /api/datasets`, `GET /api/datasets/{dataset_id}`, `GET /api/datasets/{dataset_id}/download/raw`, `GET /api/datasets/{dataset_id}/download/processed`
+- **Pipelines (`pipelines.py`):** `GET /api/pipelines`, `GET /api/pipelines/{pipeline_id}`, `PUT /api/pipelines/{pipeline_id}/toggle`
+- **Execution (`execution.py`):** `POST /api/datasets/{dataset_id}/process`, `GET /api/runs`, `GET /api/runs/{run_id}`, `GET /api/datasets/{dataset_id}/runs`
+- **Reports & Audit Logs (`reports.py`):** `GET /api/reports`, `GET /api/reports/{run_id}`, `GET /api/reports/{run_id}/download`, `GET /api/reports/{run_id}/download/csv`, `GET /api/reports/{run_id}/transformations`
 
-Open three separate PowerShell terminal windows:
+### 6 Registered Sequential Pipelines (`backend/app/pipelines/`)
+All pipelines inherit from `BasePipeline` (`base.py`) and return structured `PipelineResult` objects:
 
-**Terminal 1 — FastAPI Backend Server:**
+| Order | Pipeline | Module | Core Responsibilities |
+| :--- | :--- | :--- | :--- |
+| **1** | **Missing Value Handler** | `missing_values.py` | Column-wise null detection; mean, median, mode, or constant imputation; configurable row dropping threshold |
+| **2** | **Duplicate Detector** | `duplicates.py` | Exact row & key-based duplicate detection; exports duplicates cleanly to `quarantined_records` and quarantine CSV |
+| **3** | **Data Type Validator** | `data_types.py` | Numeric coercion & ISO `YYYY-MM-DD` date parsing; tracks successful conversions and invalid value counts |
+| **4** | **Outlier Detector** | `outliers.py` | Tukey IQR anomaly detection ($Q_1 - 1.5 \times IQR$ to $Q_3 + 1.5 \times IQR$); flags unusual values non-destructively |
+| **5** | **Data Standardization** | `standardization.py` | Leading/trailing whitespace trimming, configurable string casing, and categorical alias normalization |
+| **6** | **Data Validation** | `validation.py` | Mandatory column presence, null constraints, numeric min/max range checks, email regex format checks |
+
+---
+
+## 5. Local Separated Data Storage Layout
+
+```text
+data/
+├── raw/            # Immutable original uploaded CSV & XLSX files (<uuid8>_<filename>)
+├── processed/      # Cleaned CSV datasets (*_cleaned.csv) published after pipeline completion
+├── reports/        # Generated *_report.json summaries and *_transformations.csv audit logs
+├── quarantine/     # Quarantined duplicate & constraint-failing records (*_quarantined.csv)
+├── sample_test_dirty.csv    # Reusable dirty employee CSV dataset for E2E verification
+└── sample_test_sales.xlsx   # Reusable dirty Excel sales dataset for E2E verification
+```
+
+---
+
+## 6. React Frontend Architecture & Visual Design (`frontend/src/`)
+
+Refactored from old mixed-feature views into **6 standalone, single-responsibility pages** wired in [`routes.tsx`](file:///D:/ETL%20Pipeline/frontend/src/app/routes.tsx) and [`Sidebar.tsx`](file:///D:/ETL%20Pipeline/frontend/src/components/layout/Sidebar.tsx):
+
+| Sidebar Label | Route | Page Component | Key Features |
+| :--- | :--- | :--- | :--- |
+| **Overview** | `/` | `DashboardPage.tsx` | Live KPI counters (`Total Datasets`, `Successful Runs`, `Failed Runs`, `Records Processed`), recent datasets, recent runs |
+| **Upload Dataset** | `/upload` | `UploadPage.tsx` | Dedicated CSV/XLSX drag-and-drop uploader, client validation (`<= 100MB`), progress bar, optional auto-run ETL toggle, post-upload metadata & `Run ETL Pipeline Now` button |
+| **Dataset Registry** | `/datasets` | `DatasetsPage.tsx` | Search, status filtering, pagination, `Inspect` detail modal with run history, `Raw` & `Cleaned` downloads, quick jump to Reports & ETL Engine |
+| **Pipeline Registry** | `/pipelines` | `PipelinesPage.tsx` | Sequential execution flow banner, `Enable`/`Disable` toggles, inline JSON runtime configuration editor saved to MySQL |
+| **ETL Engine** | `/processing` | `ProcessingPage.tsx` | Dataset selector, run history pills, `Run ETL Pipeline` trigger, 6-stage breakdown cards, timings (`formatDuration`), and downloads |
+| **Quality & Audit Reports** | `/reports` | `ReportsPage.tsx` | Quality report selector, KPI cards, JSON & CSV audit downloads, searchable transformation audit log table, quality summary tab, Power BI setup tab |
+
+### Visual Theme & Typography
+- **Palette:** Exact **Pale Sage Ivory (`#E5E8CE`)** canvas with `#F3F4E4` cards & `#D5DAB8` headers, paired with **Muted Forest Sage (`#789575`)** sidebar, primary buttons, modal headers, active sequence chips, and deep forest charcoal (`#1D241C`) / crisp `#FFFFFF` ink contrast.
+- **Navigation Status Bar (`Navbar.tsx`):** Independent live **MySQL** connectivity and **API** connectivity indicators polling `/api/health`.
+- **Fonts:** Original `Inter` (`font-sans`) and `JetBrains Mono` (`font-mono`) preserved across [`index.html`](file:///D:/ETL%20Pipeline/frontend/index.html), [`index.css`](file:///D:/ETL%20Pipeline/frontend/src/styles/index.css), and [`tailwind.config.js`](file:///D:/ETL%20Pipeline/frontend/tailwind.config.js).
+
+---
+
+## 7. Automated Test & Verification Results (December 8, 2026)
+
+| Verification Check | Command Executed | Result | Scope & Notes |
+| :--- | :--- | :--- | :--- |
+| **Backend Pytest Suite** | `.\.venv\Scripts\pytest.exe backend\tests -v` | **19 / 19 Passed** (`73.06s`) | Covers API routes (`datasets`, `pipelines`, `execution`, `reports`, `health`), all 6 individual pipeline modules, and live CSV/XLSX E2E tests (`sample_test_dirty.csv`, `sample_test_sales.xlsx`) using in-memory SQLite fixtures + temp directories. |
+| **Frontend Vitest Suite** | `npm --prefix frontend test` | **6 / 6 Passed** (`552ms`) | Verifies all 6 sidebar links (`/`, `/upload`, `/datasets`, `/pipelines`, `/processing`, `/reports`) and standalone page rendering in [`App.test.tsx`](file:///D:/ETL%20Pipeline/frontend/src/test/App.test.tsx) with mocked API clients. |
+| **Frontend TypeScript & Build** | `npm --prefix frontend run build` | **Exit Code 0** (`7.79s`) | `tsc && vite build` compiled **1,566 modules** cleanly (`dist/index.html`, `dist/assets/index-CPF4yKvx.css`, `dist/assets/index-DtizipI5.js`). Verified exact RGB tokens (`229 232 206` / `#E5E8CE` and `120 149 117` / `#789575`) present in compiled CSS. |
+| **Live MySQL Database Check** | Python SQLAlchemy inspection against `127.0.0.1:3306` | **Connected (`True`)** | Verified all 7 tables present, 6 pipelines seeded, and live ingestion outputs persisted (`3` datasets, `3` runs, `16,896` transformation logs, `1,892` quarantined records). |
+
+---
+
+## 8. Security, Hygiene & Known Repository Notes
+
+1. **Secrets & Environment Isolation:** `.env` and `backend/.env` contain local database credentials and are excluded via `.gitignore`. Clean placeholder templates remain in `.env.example`. Zero database credentials exist in `frontend/src/`.
+2. **Legacy Unused Directories Present on Disk:** Pre-refactor directories `backend/app/api/`, `backend/app/core/`, `backend/app/db/`, `backend/app/repositories/`, and unused legacy schema files (`backend/app/schemas/health.py`, `pipeline_run.py`, `quality_report.py`) remain in the repository from before the MySQL refactor. They are **not** imported or mounted by `backend/app/main.py` and do not affect runtime execution, though they can be safely removed in a future hygiene commit. `backend/staging/` is ignored via `.gitignore`.
+3. **Power BI Integration (`docs/POWERBI.md` & `1.pbix`):** Power BI Desktop connects directly to local MySQL (`127.0.0.1:3306`, database `etl_platform`) or ingests cleaned CSV outputs from `D:\ETL Pipeline\data\processed`.
+
+---
+
+## 9. Local Startup Commands
+
+### Terminal 1 — FastAPI Backend
 ```powershell
 cd "D:\ETL Pipeline\backend"
 ..\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
+- API Root & Docs: `http://127.0.0.1:8000/docs`
+- Health Check: `http://127.0.0.1:8000/api/health`
 
-**Terminal 2 — Python ETL Background Worker Daemon:**
-```powershell
-cd "D:\ETL Pipeline\backend"
-..\.venv\Scripts\python.exe worker_main.py
-```
-
-**Terminal 3 — React Frontend Dev Server:**
+### Terminal 2 — React Frontend
 ```powershell
 cd "D:\ETL Pipeline\frontend"
 npm run dev
 ```
-*Access the platform in your browser at `http://localhost:5173`.*
-
----
-
-### Option B: Docker Compose Mode (Production Containerized)
-
-Ensure Docker Desktop is running, then execute in PowerShell from the project root:
-
-```powershell
-cd "D:\ETL Pipeline"
-docker-compose up --build
-```
-*Docker will automatically build and launch `pipeline_backend`, `pipeline_etl_worker`, and `pipeline_frontend`.*
+- Application UI: `http://localhost:5173`

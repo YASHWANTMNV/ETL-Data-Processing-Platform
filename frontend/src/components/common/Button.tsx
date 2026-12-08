@@ -19,7 +19,7 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    'inline-flex items-center justify-center font-medium transition-all duration-150 rounded-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[#0B0F19] disabled:opacity-50 disabled:cursor-not-allowed';
+    'inline-flex items-center justify-center font-medium transition-all duration-150 rounded-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[#E5E8CE] disabled:opacity-50 disabled:cursor-not-allowed';
 
   const sizeClasses = {
     sm: 'text-xs px-2.5 py-1.5 gap-1.5',
@@ -29,15 +29,15 @@ export const Button: React.FC<ButtonProps> = ({
 
   const variantClasses = {
     primary:
-      'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm focus:ring-indigo-500',
+      'bg-[#789575] hover:bg-[#5E7A5B] text-white border border-[#5E7A5B] shadow-sm font-semibold focus:ring-[#789575]',
     secondary:
-      'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 focus:ring-slate-500',
+      'bg-[#547054] hover:bg-[#435B43] text-[#F3F4E4] border border-[#435B43] shadow-sm focus:ring-[#789575]',
     outline:
-      'bg-transparent hover:bg-slate-800/60 text-slate-300 border border-slate-700/80 focus:ring-slate-500',
+      'bg-[#F3F4E4] hover:bg-[#D5DAB8] text-[#1D241C] border border-[#789575] focus:ring-[#789575]',
     danger:
-      'bg-rose-600 hover:bg-rose-500 text-white focus:ring-rose-500',
+      'bg-[#9B3B33] hover:bg-[#7D2C26] text-white border border-[#7D2C26] focus:ring-[#9B3B33]',
     ghost:
-      'bg-transparent hover:bg-slate-800 text-slate-400 hover:text-slate-100 focus:ring-slate-500',
+      'bg-transparent hover:bg-[#D5DAB8] text-[#314431] hover:text-[#1D241C] focus:ring-[#789575]',
   };
 
   return (

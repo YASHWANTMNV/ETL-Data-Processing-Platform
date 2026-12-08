@@ -2,7 +2,7 @@
 
 ## 1. System Vision & Core Design Principles
 
-The **ETL Data Processing Platform** is a local, lightweight, dataset-agnostic data engineering system. It removes cloud dependencies and container orchestration in favor of a clean, reliable, and verifiable local architecture.
+The **ETL Data Processing Platform (v2.0 – Advanced Data Intelligence)** is a local, lightweight, dataset-agnostic data engineering system. It removes cloud dependencies and container orchestration in favor of a clean, reliable, and verifiable local architecture.
 
 ### Core Architectural Principles
 1. **Local & Cloud-Free:** Executes entirely on the local developer machine without cloud services (Supabase, AWS), distributed engines (Airflow, Spark), or mandatory Docker orchestration.
@@ -13,6 +13,7 @@ The **ETL Data Processing Platform** is a local, lightweight, dataset-agnostic d
 5. **Non-Destructive Outlier Flagging:** Outliers are detected using Tukey's Interquartile Range (IQR) method and flagged for review without silent record deletion.
 6. **Separated Storage Tiers:** Distinct directories for `raw`, `processed`, `reports`, and `quarantine`.
 7. **Power BI Ready:** Processed datasets and MySQL tables are formatted for immediate consumption in Microsoft Power BI Desktop.
+8. **Non-Destructive Phase 1 Intelligence:** Advanced Data Profiling, Configurable Allowlisted Quality Rules (`NOT_NULL`, `UNIQUE`, `RANGE`, `REGEX`, `DATA_TYPE`, `MIN_LENGTH`, `MAX_LENGTH`, `ALLOWED_VALUES`), Weighted Quality Scoring (`CRITICAL=3, WARNING=2, INFO=1`), and Deterministic Quality Insights execute read-only without ever mutating raw or processed files.
 
 ---
 
@@ -21,11 +22,15 @@ The **ETL Data Processing Platform** is a local, lightweight, dataset-agnostic d
 ```mermaid
 flowchart TD
     subgraph UI ["Frontend Tier (React + Vite + TypeScript)"]
-        DASH["DashboardPage (Platform KPIs)"]
-        DS["DatasetsPage (Upload CSV/XLSX & Catalog)"]
-        PIPE["PipelinesPage (Toggle & Runtime Config)"]
-        PROC["ProcessingPage (Execution Engine & Progress)"]
-        REP["ReportsPage (Quality & Audit Logs)"]
+        DASH["DashboardPage (Overview & KPIs)"]
+        UPL["UploadPage (Dedicated CSV/XLSX Upload)"]
+        DS["DatasetsPage (Dataset Registry & Catalog)"]
+        PIPE["PipelinesPage (Pipeline Registry & Config)"]
+        PROC["ProcessingPage (ETL Engine Execution)"]
+        REP["ReportsPage (Quality & Audit Reports)"]
+        PROF["DataProfilingPage (/profiling)"]
+        QRULES["QualityRulesPage (/quality-rules)"]
+        QDASH["QualityDashboardPage (/quality-dashboard)"]
     end
 
     subgraph API ["Backend API Tier (FastAPI + Uvicorn)"]
@@ -33,6 +38,9 @@ flowchart TD
         R_PIPE["/api/pipelines/*"]
         R_EXEC["/api/datasets/{id}/process & /api/runs/*"]
         R_REP["/api/reports/*"]
+        R_PROF["/api/datasets/{id}/profile & /api/profiles/*"]
+        R_QR["/api/quality-rules/* & /api/datasets/{id}/quality-check"]
+        R_QS["/api/datasets/{id}/quality-score & /quality-insights"]
     end
 
     subgraph ENGINE ["ETL Engine (Sequential Python Pipelines)"]
@@ -62,6 +70,9 @@ flowchart TD
         T_REP[("data_quality_reports")]
         T_LOG[("transformation_logs")]
         T_QUAR[("quarantined_records")]
+        T_PROF[("dataset_profiles & column_profiles")]
+        T_QRULES[("quality_rules")]
+        T_QRES[("quality_rule_results & quality_assessments")]
     end
 
     subgraph BI ["Analytics Tier (Power BI Desktop)"]

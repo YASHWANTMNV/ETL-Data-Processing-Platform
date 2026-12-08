@@ -12,7 +12,7 @@ export const AppLayout: React.FC = () => {
 
   return (
     <ToastContext.Provider value={toastState}>
-      <div className="flex min-h-screen bg-[#0B0F19]">
+      <div className="flex min-h-screen bg-[#E5E8CE] text-[#1D241C]">
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0">
           <Navbar />

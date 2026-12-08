@@ -20,7 +20,7 @@ Ensure you have the following installed on your machine:
    ```bash
    mysql -u root -p -e "USE etl_platform; SHOW TABLES;"
    ```
-   You should see 7 tables:
+   You should see 12 tables (7 foundational + 5 ETL Platform 2.0 Phase 1):
    - `datasets`
    - `pipeline_registry`
    - `pipeline_runs`
@@ -28,6 +28,13 @@ Ensure you have the following installed on your machine:
    - `data_quality_reports`
    - `transformation_logs`
    - `quarantined_records`
+   - `dataset_profiles`
+   - `column_profiles`
+   - `quality_rules`
+   - `quality_assessments`
+   - `quality_rule_results`
+
+   > Note: If upgrading an existing v1.0 database while preserving all data, run `database/migrations/002_etl_platform_2_phase1.sql`.
 
 ---
 

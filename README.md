@@ -1,6 +1,6 @@
-# ETL Data Processing Platform
+# ETL Platform 2.0 – Advanced Data Intelligence
 
-A simple, reliable, local data processing platform built with **React**, **FastAPI**, **Pandas**, and **MySQL 8.0**. Designed to upload CSV and Excel datasets, store raw files immutably, execute registered data cleaning and validation pipelines sequentially, capture cell-level transformation audit logs, isolate quarantined records, and export curated datasets ready for **Microsoft Power BI**.
+A simple, reliable, local data processing and quality intelligence platform built with **React 18**, **FastAPI**, **Pandas**, and **MySQL 8.0**. Extending the foundational v1.0 pipeline platform without breaking existing behavior, ETL Platform 2.0 adds **Advanced Data Profiling**, a **Configurable Data Quality Rules Engine**, **Weighted Quality Scoring (`CRITICAL=3, WARNING=2, INFO=1`)**, and **Deterministic Insights & Recommendations**, while preserving all raw files, processed outputs, audit logs, and **Microsoft Power BI** connectivity.
 
 ---
 
@@ -65,25 +65,34 @@ ETL-Project/
 │   │   ├── config.py                # Pydantic v2 application settings & folder resolvers
 │   │   ├── database.py              # SQLAlchemy engine, session maker, DB initialization
 │   │   │
-│   │   ├── models/                  # SQLAlchemy 2.0 ORM models (7 MySQL tables)
+│   │   ├── models/                  # SQLAlchemy 2.0 ORM models (12 MySQL tables)
 │   │   │   ├── dataset.py           # datasets
 │   │   │   ├── pipeline.py          # pipeline_registry
 │   │   │   ├── run.py               # pipeline_runs, pipeline_run_details
 │   │   │   ├── report.py            # data_quality_reports
 │   │   │   ├── log.py               # transformation_logs
-│   │   │   └── quarantine.py        # quarantined_records
+│   │   │   ├── quarantine.py        # quarantined_records
+│   │   │   ├── profiling.py         # dataset_profiles, column_profiles (v2.0)
+│   │   │   ├── quality_rule.py      # quality_rules (v2.0)
+│   │   │   └── quality_rule_result.py # quality_assessments, quality_rule_results (v2.0)
 │   │   │
 │   │   ├── schemas/                 # Pydantic v2 request/response schemas
 │   │   │   ├── dataset.py
 │   │   │   ├── pipeline.py
 │   │   │   ├── run.py
-│   │   │   └── report.py
+│   │   │   ├── report.py
+│   │   │   ├── profiling.py         # v2.0 profiling schemas
+│   │   │   ├── quality_rules.py     # v2.0 rules schemas
+│   │   │   └── quality_score.py     # v2.0 scoring & insights schemas
 │   │   │
 │   │   ├── routes/                  # Modular REST API endpoints
 │   │   │   ├── datasets.py          # /api/datasets (upload, list, get, download raw/processed)
 │   │   │   ├── pipelines.py         # /api/pipelines (registry, toggle, config)
 │   │   │   ├── execution.py         # /api/datasets/{id}/process, /api/runs
-│   │   │   └── reports.py           # /api/reports (quality summary, audit logs, download)
+│   │   │   ├── reports.py           # /api/reports (quality summary, audit logs, download)
+│   │   │   ├── profiling.py         # /api/datasets/{id}/profile, /api/profiles/* (v2.0)
+│   │   │   ├── quality_rules.py     # /api/quality-rules/*, /quality-check, /quality-results (v2.0)
+│   │   │   └── quality_insights.py  # /quality-score, /quality-history, /quality-insights (v2.0)
 │   │   │
 │   │   ├── pipelines/               # 6 Foundational ETL Pipelines
 │   │   │   ├── base.py              # BasePipeline abstract class & result dataclasses
@@ -98,19 +107,27 @@ ETL-Project/
 │   │   │   ├── dataset_service.py   # Upload validation, profiling, safe storage
 │   │   │   ├── pipeline_registry.py # Dynamic pipeline discovery & state management
 │   │   │   ├── etl_engine.py        # Sequential pipeline execution engine
-│   │   │   └── report_generator.py  # JSON reports & CSV audit log generator
+│   │   │   ├── report_generator.py  # JSON reports & CSV audit log generator
+│   │   │   ├── profiling_engine.py  # v2.0 advanced dataset & column profiling engine
+│   │   │   ├── quality_rules_engine.py # v2.0 safe allowlisted quality rules evaluator
+│   │   │   ├── quality_scoring_service.py # v2.0 weighted quality score engine
+│   │   │   └── quality_insights_service.py # v2.0 deterministic insights & report export
 │   │   │
 │   │   └── utils/
 │   │       └── file_utils.py        # Safe paths, format detection, chunked readers
 │   │
-│   ├── tests/                       # Complete Pytest test suite (19 passing tests)
+│   ├── tests/                       # Complete Pytest test suite (29 tests)
 │   │   ├── test_health.py
 │   │   ├── test_api_datasets.py
 │   │   ├── test_api_pipelines.py
 │   │   ├── test_api_execution.py
 │   │   ├── test_api_reports.py
 │   │   ├── test_pipelines.py
-│   │   └── test_e2e_live_datasets.py
+│   │   ├── test_e2e_live_datasets.py
+│   │   ├── test_profiling.py
+│   │   ├── test_quality_rules.py
+│   │   ├── test_quality_scoring_insights.py
+│   │   └── test_mysql_integration.py
 │   │
 │   └── requirements.txt
 │
@@ -120,13 +137,16 @@ ETL-Project/
 │   │   ├── components/layout/       # Sidebar, Navbar, AppLayout
 │   │   ├── components/common/       # Button, Card, Badge, Modal, Toast
 │   │   ├── components/tables/       # Generic typed DataTable
-│   │   ├── pages/                   # 6 Core Application Pages
+│   │   ├── pages/                   # 9 Application Pages (6 Foundational + 3 v2.0)
 │   │   │   ├── DashboardPage.tsx    # Operational KPIs, recent datasets, recent runs
 │   │   │   ├── UploadPage.tsx       # Dedicated CSV/XLSX drag-and-drop upload page
 │   │   │   ├── DatasetsPage.tsx     # Catalog search, filters, inspection, downloads
 │   │   │   ├── PipelinesPage.tsx    # Pipeline toggles, order badges, JSON config editor
 │   │   │   ├── ProcessingPage.tsx   # ETL execution trigger, sequential breakdown, timings
-│   │   │   └── ReportsPage.tsx      # Quality KPIs, audit log table, Power BI guide
+│   │   │   ├── ReportsPage.tsx      # Quality KPIs, audit log table, Power BI guide
+│   │   │   ├── DataProfilingPage.tsx # v2.0 Profiling KPIs, histograms, keys, comparison
+│   │   │   ├── QualityRulesPage.tsx  # v2.0 8-rule configurator, checks & failure inspector
+│   │   │   └── QualityDashboardPage.tsx # v2.0 Score gauge, trend chart & deterministic insights
 │   │   ├── services/                # Axios typed API services
 │   │   └── types/                   # TypeScript interfaces matching backend models
 │   ├── package.json
@@ -161,6 +181,8 @@ The platform uses MySQL 8.0 with InnoDB tables, UTF8MB4 encoding, foreign keys, 
 5. **`data_quality_reports`**: High-level dataset quality summary comparing original vs. final rows, original vs. final columns, missing values count, duplicates count, invalid values count, outliers count, and path to JSON report.
 6. **`transformation_logs`**: Cell-level audit trail: captures `column_name`, `row_identifier`, `original_value`, `corrected_value`, `transformation_reason`, and timestamp.
 7. **`quarantined_records`**: Quarantined raw record payloads (JSON) and reason for removal.
+8. **`dataset_profiles` & `column_profiles`** *(v2.0)*: Dataset-level profiling snapshots, type breakdowns, candidate keys, column quartiles/histograms, and top frequent values.
+9. **`quality_rules`, `quality_assessments`, & `quality_rule_results`** *(v2.0)*: Reusable global and dataset-scoped validation rules, weighted assessment scores (`ASSESSED` / `NOT_ASSESSED` / `ASSESSMENT_ERROR`), and per-rule pass/fail samples.
 
 ---
 
@@ -278,34 +300,26 @@ Power BI Desktop connects to the platform using two complementary methods:
 
 ## 9. Verification & Automated Test Suite
 
-The platform includes 19 comprehensive pytest tests and full TypeScript compilation checks:
+The platform includes 29 backend pytest tests (unit, API, E2E live datasets, and MySQL 8.0 integration), 10 frontend Vitest component tests, and TypeScript/Vite production build verification:
 
 ```bash
-# 1. Run all backend unit, integration, and E2E live dataset tests:
-.\.venv\Scripts\pytest backend/tests -v
+# 1. Run backend unit, API, and E2E tests:
+.\.venv\Scripts\pytest backend/tests --ignore=backend/tests/test_mysql_integration.py -v
 
-# 2. Build frontend production bundle:
-cd frontend && npm run build
+# 2. Run non-destructive MySQL 8.0 integration test (requires running local MySQL):
+.\.venv\Scripts\pytest backend/tests/test_mysql_integration.py -v
+
+# 3. Run frontend Vitest tests & production build:
+npm --prefix frontend test
+npm --prefix frontend run build
 ```
 
 ### Test Results Summary
-- `test_upload_csv_dataset` &mdash; **PASSED**
-- `test_upload_xlsx_dataset` &mdash; **PASSED**
-- `test_upload_invalid_extension` &mdash; **PASSED**
-- `test_list_and_get_dataset` &mdash; **PASSED**
-- `test_download_raw_dataset` &mdash; **PASSED**
-- `test_process_dataset_end_to_end` &mdash; **PASSED**
-- `test_list_and_get_pipelines` &mdash; **PASSED**
-- `test_toggle_pipeline` &mdash; **PASSED**
-- `test_reports_and_transformation_logs` &mdash; **PASSED**
-- `test_e2e_csv_dirty_dataset` &mdash; **PASSED**
-- `test_e2e_xlsx_sales_dataset` &mdash; **PASSED**
-- `test_health_check` &mdash; **PASSED**
-- `test_root_endpoint` &mdash; **PASSED**
-- `test_missing_value_handler_imputation` &mdash; **PASSED**
-- `test_duplicate_detector` &mdash; **PASSED**
-- `test_data_type_validator` &mdash; **PASSED**
-- `test_outlier_detector` &mdash; **PASSED**
-- `test_data_standardization` &mdash; **PASSED**
-- `test_data_validation_constraints` &mdash; **PASSED**
-- `tsc && vite build` &mdash; **PASSED (0 errors, 1565 modules transformed)**
+- Offline backend suite (`backend/tests --ignore=backend/tests/test_mysql_integration.py`): **28/28 PASSED**
+  - Existing baseline suite: **19/19 PASSED** (`test_api_datasets.py`, `test_api_execution.py`, `test_api_pipelines.py`, `test_api_reports.py`, `test_e2e_live_datasets.py`, `test_health.py`, `test_pipelines.py`)
+  - `test_profiling.py`: **4/4 PASSED**
+  - `test_quality_rules.py`: **3/3 PASSED**
+  - `test_quality_scoring_insights.py`: **2/2 PASSED**
+- Live MySQL 8.0 integration (`test_mysql_integration.py`): **1/1 PASSED**
+- Frontend Vitest (`V2IntelligencePages.test.tsx` + `App.test.tsx`): **10/10 PASSED**
+- Frontend build (`tsc && vite build`): **PASSED (0 TypeScript errors, 1572 modules transformed)**

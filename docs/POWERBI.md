@@ -108,3 +108,28 @@ To visualize the actual cleaned business data:
   - Rows: `column_name`, `transformation_reason`
   - Values: Count of modifications
 - **Drill-Through Table:** Row Identifier, Original Value, Corrected Value, Reason.
+
+
+---
+
+## 6. ETL Platform 2.0 Phase 1 Analytics Tables
+
+In addition to foundational pipeline logs, Power BI can import these additive MySQL tables directly from `etl_platform`:
+- `dataset_profiles` & `column_profiles`: Track completeness, duplicate density, null percentages, and schema distributions across raw vs. processed files.
+- `quality_rules`, `quality_assessments`, & `quality_rule_results`: Visualize weighted quality scores (`overall_score`), rule compliance trends over time (`quality_assessments[created_at]`), and failure rates by column or severity (`CRITICAL`, `WARNING`, `INFO`).
+
+### Additional DAX Measures (v2.0)
+```dax
+// Latest Weighted Quality Score
+LatestQualityScore = AVERAGE(quality_assessments[overall_score])
+
+// Total Active Quality Rules
+ActiveQualityRules = CALCULATE(COUNTROWS(quality_rules), quality_rules[enabled] = TRUE())
+
+// Total Critical Rule Violations
+CriticalViolations =
+CALCULATE(
+    SUM(quality_rule_results[failed_count]),
+    RELATED(quality_rules[severity]) = "CRITICAL"
+)
+```

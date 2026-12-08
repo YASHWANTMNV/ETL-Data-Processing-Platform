@@ -184,3 +184,69 @@ Downloads the machine-readable JSON quality report.
 
 ### `GET /api/reports/{run_id}/download/csv`
 Downloads the complete transformation audit log as a CSV file.
+
+
+---
+
+## 6. Advanced Data Profiling (v2.0 Phase 1)
+
+### `POST /api/datasets/{dataset_id}/profile`
+Generates and persists a non-destructive dataset and column profile (`raw` or `processed`).
+- **Body (optional):** `{"profile_type": "raw", "run_id": null}`
+- **Response `201 Created`:** Dataset summary, datatype breakdown, candidate primary keys, composite key suggestions, and per-column statistics/histograms/top values.
+
+### `GET /api/datasets/{dataset_id}/profiles`
+Lists historical profiles for a dataset (`profile_type`, `page`, `page_size`).
+
+### `GET /api/profiles/{profile_id}`
+Retrieves full metadata and column-level profile breakdown for a specific profile ID.
+
+### `GET /api/profiles/{profile_id}/columns`
+Lists column profiles with optional `inferred_type` and `search` filters.
+
+### `GET /api/profiles/{profile_id}/download`
+Downloads the persisted profile as `json` or `csv` (`?format=json|csv`).
+
+### `POST /api/profiles/compare`
+Compares baseline and comparison profiles (`baseline_profile_id`, `comparison_profile_id`), reporting dataset deltas and column-level differences.
+
+---
+
+## 7. Configurable Data Quality Rules (v2.0 Phase 1)
+
+### `POST /api/quality-rules`
+Creates a dataset-scoped or global (`dataset_id: null`) declarative rule. Supported `rule_type` values: `NOT_NULL`, `UNIQUE`, `RANGE`, `REGEX`, `DATA_TYPE`, `MIN_LENGTH`, `MAX_LENGTH`, `ALLOWED_VALUES`. Severities: `CRITICAL`, `WARNING`, `INFO`.
+
+### `GET /api/quality-rules`
+Lists rules filtered by `dataset_id`, `include_global`, `severity`, `rule_type`, `enabled`, and `search`.
+
+### `GET /api/quality-rules/{rule_id}` / `PUT /api/quality-rules/{rule_id}` / `DELETE /api/quality-rules/{rule_id}`
+Reads, updates/toggles, or deletes a configured rule.
+
+### `POST /api/datasets/{dataset_id}/quality-check`
+Executes enabled applicable rules read-only against `"raw"` or `"processed"` dataset files, creating a `QualityAssessment` and `QualityRuleResult` records.
+
+### `GET /api/datasets/{dataset_id}/quality-results` & `GET /api/quality-results/{result_id}`
+Retrieves rule execution results and pass/fail summaries.
+
+### `GET /api/quality-results/{result_id}/failures`
+Inspects failing sample rows (`format=json`) or downloads failed rows (`format=csv`, or `download=true`).
+
+---
+
+## 8. Quality Score & Deterministic Insights (v2.0 Phase 1)
+
+### `GET /api/datasets/{dataset_id}/quality-score`
+Returns weighted score (`CRITICAL=3, WARNING=2, INFO=1`), severity breakdown, critical failures, column quality rollup, or explicit `NOT_ASSESSED` / `ASSESSMENT_ERROR` state when no evaluable rules exist.
+
+### `GET /api/datasets/{dataset_id}/quality-history`
+Lists historical `QualityAssessment` snapshots for trend charting.
+
+### `GET /api/quality-assessments/{assessment_id}` & `GET /api/quality-assessments/compare`
+Retrieves or compares two persisted quality assessments (`baseline_id`, `comparison_id`).
+
+### `GET /api/datasets/{dataset_id}/quality-insights`
+Generates deterministic insights and prioritized actionable recommendations synthesized from profiles and rule evaluations.
+
+### `GET /api/datasets/{dataset_id}/quality-report`
+Downloads the aggregated Data Quality Intelligence Report (`?format=json|csv`).

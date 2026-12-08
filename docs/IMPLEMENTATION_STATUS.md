@@ -14,7 +14,7 @@ This document provides a transparent, verifiable audit of the **ETL Data Process
 | **Sequential ETL Engine** | Complete & Tested | Automatic or explicit execution of 6 registered pipelines in strict order |
 | **6 Foundational Pipelines** | Complete & Tested | Missing Value Handler, Duplicate Detector, Data Type Validator, Outlier Detector (IQR), Data Standardization, Data Validation |
 | **Transformation Audit Logging** | Complete & Tested | Cell-level audit trail: column, row identifier, before-value, after-value, reason, timestamp. Stored in MySQL and downloadable as CSV |
-| **React 18 + Vite Frontend** | Complete & Tested | 5 production pages: Dashboard, Dataset Management, Pipeline Registry, ETL Engine Execution, Quality & Audit Reports |
+| **React 18 + Vite Frontend** | Complete & Tested | 6 production pages: Overview Dashboard, Upload Dataset, Dataset Registry, Pipeline Registry, ETL Engine, Quality & Audit Reports |
 | **Power BI Readiness** | Complete & Documented | MySQL database direct connectivity & Processed CSV folder ingestion |
 
 ---

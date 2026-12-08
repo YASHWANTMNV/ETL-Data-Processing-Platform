@@ -17,9 +17,9 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
   };
 
   return (
-    <div className="flex flex-col items-center justify-center py-16 gap-3 text-slate-400">
-      <Loader2 className={`${sizeClasses[size]} animate-spin text-indigo-500`} />
-      {message && <p className="text-xs font-medium tracking-wide uppercase">{message}</p>}
+    <div className="flex flex-col items-center justify-center py-16 gap-3 text-[#475745]">
+      <Loader2 className={`${sizeClasses[size]} animate-spin text-[#789575]`} />
+      {message && <p className="text-xs font-medium tracking-wide uppercase text-[#314431]">{message}</p>}
     </div>
   );
 };

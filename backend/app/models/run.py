@@ -23,6 +23,7 @@ class PipelineRun(Base):
     quality_reports: Mapped[List["DataQualityReport"]] = relationship("DataQualityReport", back_populates="run", cascade="all, delete-orphan")
     transformation_logs: Mapped[List["TransformationLog"]] = relationship("TransformationLog", back_populates="run", cascade="all, delete-orphan")
     quarantined_records: Mapped[List["QuarantinedRecord"]] = relationship("QuarantinedRecord", back_populates="run", cascade="all, delete-orphan")
+    profiles: Mapped[List["DatasetProfile"]] = relationship("DatasetProfile", back_populates="run")
 
 
 class PipelineRunDetail(Base):

@@ -26,16 +26,16 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <div
-      className={`bg-slate-900/90 border border-slate-800 rounded-xl shadow-sm backdrop-blur-sm ${className}`}
+      className={`bg-[#F3F4E4] border border-[#AEB693] rounded-xl shadow-sm ${className}`}
     >
       {(title || subtitle || action) && (
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-6 py-4 bg-[#E5E8CE]/75 border-b border-[#AEB693] rounded-t-xl">
           <div>
             {title && (
-              <h3 className="text-base font-semibold text-slate-100">{title}</h3>
+              <h3 className="text-base font-semibold text-[#1D241C]">{title}</h3>
             )}
             {subtitle && (
-              <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>
+              <p className="text-xs text-[#475745] mt-0.5">{subtitle}</p>
             )}
           </div>
           {action && <div>{action}</div>}

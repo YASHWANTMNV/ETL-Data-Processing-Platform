@@ -1,12 +1,16 @@
-import React, { useState, useEffect, useContext, useRef } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Database,
   UploadCloud,
   Search,
   Download,
   PlayCircle,
   RefreshCw,
-  Plus,
+  FileText,
+  Eye,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Card } from '../components/common/Card';
 import { Button } from '../components/common/Button';
@@ -15,13 +19,15 @@ import { Modal } from '../components/common/Modal';
 import { DataTable, Column } from '../components/tables/DataTable';
 import { ToastContext } from '../components/layout/AppLayout';
 import { datasetService } from '../services/datasetService';
-import { Dataset } from '../types';
-import { formatDateTime } from '../utils/formatters';
+import { pipelineService } from '../services/pipelineService';
+import { Dataset, PipelineRun } from '../types';
+import { formatDateTime, formatDuration } from '../utils/formatters';
+
+const PAGE_SIZE = 10;
 
 export const DatasetsPage: React.FC = () => {
   const navigate = useNavigate();
   const toastCtx = useContext(ToastContext);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [total, setTotal] = useState(0);
@@ -30,18 +36,17 @@ export const DatasetsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  // Upload modal state
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [customName, setCustomName] = useState('');
-  const [isUploading, setIsUploading] = useState(false);
+  // Dataset detail inspection modal
+  const [inspectDataset, setInspectDataset] = useState<Dataset | null>(null);
+  const [inspectRuns, setInspectRuns] = useState<PipelineRun[]>([]);
+  const [isLoadingInspectRuns, setIsLoadingInspectRuns] = useState(false);
 
   const fetchDatasets = async () => {
     try {
       setIsLoading(true);
       const res = await datasetService.getDatasets({
         page,
-        page_size: 10,
+        page_size: PAGE_SIZE,
         search: search.trim() || undefined,
         status: statusFilter || undefined,
       });
@@ -62,38 +67,6 @@ export const DatasetsPage: React.FC = () => {
     e.preventDefault();
     setPage(1);
     fetchDatasets();
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setSelectedFile(file);
-      if (!customName) {
-        setCustomName(file.name.replace(/\.[^/.]+$/, ''));
-      }
-    }
-  };
-
-  const handleUploadSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedFile) {
-      toastCtx?.addToast('error', 'Validation Error', 'Please select a CSV or Excel file to upload.');
-      return;
-    }
-
-    try {
-      setIsUploading(true);
-      const newDataset = await datasetService.uploadDataset(selectedFile, customName.trim());
-      toastCtx?.addToast('success', 'Upload Successful', `Dataset '${newDataset.dataset_name}' registered.`);
-      setIsUploadModalOpen(false);
-      setSelectedFile(null);
-      setCustomName('');
-      fetchDatasets();
-    } catch (err: any) {
-      toastCtx?.addToast('error', 'Upload Failed', err.message);
-    } finally {
-      setIsUploading(false);
-    }
   };
 
   const handleDownloadRaw = async (dataset: Dataset, e: React.MouseEvent) => {
@@ -117,13 +90,30 @@ export const DatasetsPage: React.FC = () => {
     }
   };
 
+  const handleInspect = async (dataset: Dataset, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setInspectDataset(dataset);
+    setInspectRuns([]);
+    try {
+      setIsLoadingInspectRuns(true);
+      const res = await pipelineService.getDatasetRuns(dataset.id, { page: 1, page_size: 5 });
+      setInspectRuns(res.items);
+    } catch (err: any) {
+      toastCtx?.addToast('error', 'Error Loading History', err.message);
+    } finally {
+      setIsLoadingInspectRuns(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
   const columns: Column<Dataset>[] = [
     {
       header: 'Dataset Name',
       accessor: (d) => (
         <div>
-          <span className="font-semibold text-slate-100">{d.dataset_name}</span>
-          <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+          <span className="font-semibold text-[#1D241C]">{d.dataset_name}</span>
+          <p className="text-[11px] font-mono text-[#475745] mt-0.5">
             ID: {d.id.slice(0, 8)}... &bull; File: {d.original_filename}
           </p>
         </div>
@@ -132,7 +122,7 @@ export const DatasetsPage: React.FC = () => {
     {
       header: 'Format',
       accessor: (d) => (
-        <span className="px-2 py-0.5 rounded text-[11px] font-mono uppercase bg-slate-800 text-slate-300 border border-slate-700">
+        <span className="px-2 py-0.5 rounded text-[11px] font-mono uppercase bg-[#E5E8CE] text-[#1D241C] border border-[#789575]/60 font-semibold">
           {d.file_format}
         </span>
       ),
@@ -140,8 +130,11 @@ export const DatasetsPage: React.FC = () => {
     {
       header: 'Dimensions',
       accessor: (d) => (
-        <span className="font-mono text-slate-300 text-xs">
-          {d.row_count ? `${d.row_count.toLocaleString()} rows` : '\u2014'} &times; {d.column_count ?? '\u2014'} cols
+        <span className="font-mono text-[#314431] text-xs font-medium">
+          {d.row_count !== null && d.row_count !== undefined
+            ? `${d.row_count.toLocaleString()} rows`
+            : '\u2014'}{' '}
+          &times; {d.column_count ?? '\u2014'} cols
         </span>
       ),
     },
@@ -152,7 +145,7 @@ export const DatasetsPage: React.FC = () => {
     {
       header: 'Uploaded',
       accessor: (d) => (
-        <span className="text-slate-400 text-xs">{formatDateTime(d.upload_timestamp)}</span>
+        <span className="text-[#475745] text-xs">{formatDateTime(d.upload_timestamp)}</span>
       ),
     },
     {
@@ -160,7 +153,16 @@ export const DatasetsPage: React.FC = () => {
       align: 'right',
       accessor: (d) => (
         <div className="flex items-center justify-end gap-2">
-          {/* Download Raw */}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Eye className="w-3.5 h-3.5" />}
+            onClick={(e) => handleInspect(d, e)}
+            title="Inspect Dataset Details"
+          >
+            Inspect
+          </Button>
+
           <Button
             variant="outline"
             size="sm"
@@ -171,12 +173,11 @@ export const DatasetsPage: React.FC = () => {
             Raw
           </Button>
 
-          {/* Download Processed */}
           {d.processed_file_path && (
             <Button
               variant="outline"
               size="sm"
-              icon={<Download className="w-3.5 h-3.5 text-emerald-400" />}
+              icon={<Download className="w-3.5 h-3.5 text-[#547054]" />}
               onClick={(e) => handleDownloadProcessed(d, e)}
               title="Download Cleaned Dataset"
             >
@@ -184,12 +185,29 @@ export const DatasetsPage: React.FC = () => {
             </Button>
           )}
 
-          {/* Quick Process Action */}
+          {d.processing_status === 'completed' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<FileText className="w-3.5 h-3.5" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate('/reports', { state: { datasetId: d.id } });
+              }}
+              title="View Quality & Audit Report"
+            >
+              Reports
+            </Button>
+          )}
+
           <Button
             variant="primary"
             size="sm"
             icon={<PlayCircle className="w-3.5 h-3.5" />}
-            onClick={() => navigate('/processing', { state: { selectedDatasetId: d.id } })}
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate('/processing', { state: { datasetId: d.id } });
+            }}
           >
             Process
           </Button>
@@ -199,23 +217,24 @@ export const DatasetsPage: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-200">
+    <div className="space-y-6 animate-in fade-in duration-200">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#AEB693]">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-100">
-            Dataset Management
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Upload CSV/Excel datasets, inspect metadata, download original raw or cleaned outputs.
+          <h1 className="text-xl font-bold tracking-tight text-[#1D241C] flex items-center gap-2">
+            <Database className="w-5 h-5 text-[#789575]" />
+            Dataset Registry
+          </h1>
+          <p className="text-xs text-[#475745] mt-1">
+            Browse registered MySQL datasets, inspect metadata, download raw or cleaned outputs, and dispatch ETL runs.
           </p>
         </div>
         <div className="flex items-center gap-3">
           <Button
             variant="primary"
             size="sm"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => setIsUploadModalOpen(true)}
+            icon={<UploadCloud className="w-3.5 h-3.5" />}
+            onClick={() => navigate('/upload')}
           >
             Upload Dataset
           </Button>
@@ -225,13 +244,13 @@ export const DatasetsPage: React.FC = () => {
       {/* Filters & Search */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
         <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#475745] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search datasets..."
-            className="w-full pl-9 pr-4 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#F3F4E4] border border-[#AEB693] text-xs text-[#1D241C] placeholder-[#5B6B58] focus:outline-none focus:border-[#789575]"
           />
         </form>
 
@@ -242,7 +261,7 @@ export const DatasetsPage: React.FC = () => {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300 focus:outline-none focus:border-indigo-500"
+            className="px-3 py-2 rounded-lg bg-[#F3F4E4] border border-[#AEB693] text-xs text-[#1D241C] focus:outline-none focus:border-[#789575]"
           >
             <option value="">All Statuses</option>
             <option value="uploaded">Uploaded</option>
@@ -251,7 +270,7 @@ export const DatasetsPage: React.FC = () => {
             <option value="failed">Failed</option>
           </select>
 
-          <div className="flex items-center text-xs text-slate-400 px-2">
+          <div className="flex items-center text-xs text-[#314431] font-medium px-2">
             <span>{total} registered dataset{total === 1 ? '' : 's'}</span>
           </div>
 
@@ -267,94 +286,179 @@ export const DatasetsPage: React.FC = () => {
       </div>
 
       {/* Dataset Table */}
-      <Card>
+      <Card padding="none">
         <DataTable<Dataset>
           data={datasets}
           columns={columns}
+          isLoading={isLoading}
+          onRowClick={(d) => handleInspect(d)}
           keyExtractor={(d) => d.id}
           emptyTitle="No datasets found"
-          emptyDescription="Upload a CSV or Excel file to get started."
+          emptyDescription="Go to Upload Dataset to register your first CSV or Excel (.xlsx) file."
         />
       </Card>
 
-      {/* Upload Modal */}
-      <Modal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
-        title="Upload Dataset"
-      >
-        <form onSubmit={handleUploadSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Dataset Name
-            </label>
-            <input
-              type="text"
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-              placeholder="e.g. Sales Q3 Report"
-              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Select CSV or Excel (.xlsx) File
-            </label>
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-800 hover:border-indigo-500/60 rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-950/40"
+      {/* Pagination */}
+      {total > PAGE_SIZE && (
+        <div className="flex items-center justify-between text-xs text-[#314431]">
+          <span>
+            Page {page} of {totalPages} ({total} total)
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              icon={<ChevronLeft className="w-3.5 h-3.5" />}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.xlsx,.xls"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <UploadCloud className="w-8 h-8 text-indigo-400 mx-auto mb-2" />
-              {selectedFile ? (
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-slate-200">
-                    {selectedFile.name}
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    {(selectedFile.size / 1024).toFixed(1)} KB
-                  </p>
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages}
+              icon={<ChevronRight className="w-3.5 h-3.5" />}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Dataset Inspection Modal */}
+      <Modal
+        isOpen={!!inspectDataset}
+        onClose={() => setInspectDataset(null)}
+        title={inspectDataset ? inspectDataset.dataset_name : 'Dataset Details'}
+        subtitle={inspectDataset ? `ID: ${inspectDataset.id}` : undefined}
+        maxWidth="2xl"
+      >
+        {inspectDataset && (
+          <div className="space-y-5 text-xs">
+            <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-[#E5E8CE] border border-[#AEB693]">
+              <div>
+                <span className="text-[10px] font-mono uppercase text-[#475745] block">
+                  Original Filename
+                </span>
+                <span className="font-mono text-[#1D241C] font-semibold">
+                  {inspectDataset.original_filename}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono uppercase text-[#475745] block">
+                  Format &amp; Status
+                </span>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-[#D5DAB8] text-[#1D241C] border border-[#AEB693]">
+                    {inspectDataset.file_format}
+                  </span>
+                  <Badge status={inspectDataset.processing_status} size="sm" />
                 </div>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono uppercase text-[#475745] block">
+                  Dimensions
+                </span>
+                <span className="font-mono text-[#1D241C] font-semibold">
+                  {inspectDataset.row_count?.toLocaleString() ?? '0'} rows &times;{' '}
+                  {inspectDataset.column_count ?? '0'} columns
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono uppercase text-[#475745] block">
+                  Uploaded At
+                </span>
+                <span className="text-[#314431]">
+                  {formatDateTime(inspectDataset.upload_timestamp)}
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-[10px] font-mono uppercase text-[#475745] block">
+                  Raw Storage Path (`data/raw/`)
+                </span>
+                <span className="font-mono text-[#314431] break-all">
+                  {inspectDataset.raw_file_path}
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-[10px] font-mono uppercase text-[#475745] block">
+                  Processed Output Path (`data/processed/`)
+                </span>
+                <span className="font-mono text-[#283B26] font-medium break-all">
+                  {inspectDataset.processed_file_path || 'Not processed yet'}
+                </span>
+              </div>
+            </div>
+
+            {/* Recent Runs */}
+            <div>
+              <h4 className="font-semibold text-[#1D241C] mb-2">Recent Pipeline Runs</h4>
+              {isLoadingInspectRuns ? (
+                <p className="text-[#475745]">Loading execution history...</p>
+              ) : inspectRuns.length === 0 ? (
+                <p className="text-[#475745] p-3 rounded-lg bg-[#E5E8CE] border border-[#AEB693]">
+                  No pipeline runs executed for this dataset yet.
+                </p>
               ) : (
-                <div>
-                  <p className="text-xs font-medium text-slate-300">
-                    Click to browse or drop file here
-                  </p>
-                  <p className="text-[10px] text-slate-500 mt-0.5">
-                    Supports .CSV and .XLSX (Max 100MB)
-                  </p>
+                <div className="space-y-2">
+                  {inspectRuns.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between p-2.5 rounded-lg bg-[#E5E8CE] border border-[#AEB693]"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono text-[#1D241C] font-semibold">#{r.id.slice(0, 8)}</span>
+                        <Badge status={r.status} size="sm" />
+                        <span className="text-[#314431] font-mono">
+                          {formatDuration(r.execution_duration)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#475745]">
+                          {formatDateTime(r.completed_at || r.started_at)}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setInspectDataset(null);
+                            navigate('/reports', { state: { runId: r.id } });
+                          }}
+                        >
+                          Report
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
-          </div>
 
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsUploadModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              disabled={!selectedFile || isUploading}
-              icon={isUploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : undefined}
-            >
-              {isUploading ? 'Uploading & Profiling...' : 'Upload & Register'}
-            </Button>
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#AEB693]">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setInspectDataset(null)}
+              >
+                Close
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<PlayCircle className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  const id = inspectDataset.id;
+                  setInspectDataset(null);
+                  navigate('/processing', { state: { datasetId: id } });
+                }}
+              >
+                Open in ETL Engine
+              </Button>
+            </div>
           </div>
-        </form>
+        )}
       </Modal>
     </div>
   );
