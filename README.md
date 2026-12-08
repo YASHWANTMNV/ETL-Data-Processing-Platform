@@ -120,11 +120,12 @@ ETL-Project/
 │   │   ├── components/layout/       # Sidebar, Navbar, AppLayout
 │   │   ├── components/common/       # Button, Card, Badge, Modal, Toast
 │   │   ├── components/tables/       # Generic typed DataTable
-│   │   ├── pages/                   # 5 Core Application Pages
+│   │   ├── pages/                   # 6 Core Application Pages
 │   │   │   ├── DashboardPage.tsx    # Operational KPIs, recent datasets, recent runs
-│   │   │   ├── DatasetsPage.tsx     # CSV/XLSX upload modal, catalog search, filters
-│   │   │   ├── PipelinesPage.tsx    # Pipeline toggles, order badges, JSON config viewer
-│   │   │   ├── ProcessingPage.tsx   # Run trigger, sequential breakdown, timings
+│   │   │   ├── UploadPage.tsx       # Dedicated CSV/XLSX drag-and-drop upload page
+│   │   │   ├── DatasetsPage.tsx     # Catalog search, filters, inspection, downloads
+│   │   │   ├── PipelinesPage.tsx    # Pipeline toggles, order badges, JSON config editor
+│   │   │   ├── ProcessingPage.tsx   # ETL execution trigger, sequential breakdown, timings
 │   │   │   └── ReportsPage.tsx      # Quality KPIs, audit log table, Power BI guide
 │   │   ├── services/                # Axios typed API services
 │   │   └── types/                   # TypeScript interfaces matching backend models
